@@ -1,0 +1,11 @@
+The text of a covered window grows until memory runs out
+
+A terminal keeps its last 4096 entries or so: DocRecalc() deletes older ones
+when the window manager draws the window.  It does not draw a window that is
+completely covered, so the text of a program that keeps printing there only
+grows.  Demo/MultiCore/LoadTest, which logs to Adam's window, fills the
+memory within seconds.  Now the window manager trims, twice a second, the
+documents of the windows that it does not draw.
+
+original: Adam/DolDoc/DocRecalcLib.HC 27a1041b212d76ad
+original: Adam/Gr/GrScrn.HC 31b345577fc152a7

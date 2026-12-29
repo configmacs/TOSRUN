@@ -1,0 +1,8 @@
+Demo/Graphics/Pick3D faults in one of 900 starts
+
+It picks a point for each circle, line and picture with a random number:
+50*RandU16/U16_MAX.  When RandU16 is 65535 that is point 50, and they go from 0
+to 49; the same with the three pictures.  Then the window manager reads through
+a NULL pointer, or past the pictures' list.  Now it divides by 65536.
+
+original: Demo/Graphics/Pick3D.HC 4104a60bf6cc6409

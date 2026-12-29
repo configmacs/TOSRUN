@@ -1,0 +1,16 @@
+A file whose path is long damages the memory when a document is made of it
+
+A document has 256 bytes for the name of its file.  TempleOS copies any name
+there: a path with more characters, as in a deep folder of the host, writes
+over what comes behind it, and Adam stops at a later MAlloc().  The same in
+the forms that ask for a file's name, where it is the task's stack.  Now only
+as much as fits is copied.  Such a file can still be read and searched, but
+the editor doesn't open it, and nothing is written to the name that was cut.
+
+original: Adam/DolDoc/DocNew.HC 0636469b902995f4
+original: Adam/DolDoc/DocFile.HC 9db84eeab2600752
+original: Adam/DolDoc/DocLink.HC 67a8678c7830e7ef
+original: Adam/DolDoc/DocTerm.HC df230f1e4941b25e
+original: Adam/DolDoc/DocPopUp.HC 686748ca94ae75d7
+original: Adam/Opt/Utils/ToTXT.HC c5c4447c77529be1
+original: Adam/Opt/Utils/StrUtils.HC 039f4a484e239560

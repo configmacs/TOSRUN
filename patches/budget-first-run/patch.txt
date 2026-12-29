@@ -1,0 +1,6 @@
+Apps/Budget says "File not found" the first time it runs
+
+BgtDataRead() reads the two data files that BgtDataWrite() makes.  The first
+time there are none yet, which is no error.  Now it looks first.
+
+original: Apps/Budget/BgtFile.HC 0214ba3d9f7ee4db

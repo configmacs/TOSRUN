@@ -1,0 +1,3 @@
+# TempleOS's own files: byte for byte as they came, on every system
+disk/lite/** -text
+disk/full/** -text

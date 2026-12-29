@@ -1,0 +1,8 @@
+Apps/Titanium faults when it draws the last frame of a CIA unit
+
+The last frame of the unit's animation (the file's bin 9, a mesh) ends in
+two stray bytes, 28 38, where the other frames have 00 00.  So the last
+triangle's third vertex is 0x2800006B, not 0x6B, and the sprite has no
+SPT_END.  Only those two bytes change.
+
+original: Apps/Titanium/Titanium.HC 5c4ababe15fb3a01

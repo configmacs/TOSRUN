@@ -1,0 +1,10 @@
+DskChk() of a broken RedSea disk writes over the memory in front of its own
+
+It marks the blocks of each file in a bitmap.  A directory entry whose first
+block is after the end of the disk is an "Invalid Clus", but one whose first
+block is before the files' area was marked all the same: before the start of the
+bitmap, or, when it is a large negative number, in memory that is somebody
+else's or not there.  The block right after the last one was marked, too.  Now
+those are invalid as well.
+
+original: Adam/ABlkDev/DskChk.HC 61175ed434f0cffa

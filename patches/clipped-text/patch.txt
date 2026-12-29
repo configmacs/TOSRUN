@@ -1,0 +1,9 @@
+Characters cut by the left edge of a window are garbled
+
+GrPutChar() draws the part of a character that is inside its window.  When
+the left edge cuts a character, it took the rest from the font one row too
+high: what shows is a row lower than it should be, below a row of another
+character.  So text that moves out of a window to the left, like GrPrint()
+in a game, breaks up at the edge.  Now each row is its own.
+
+original: Adam/Gr/GrBitMap.HC 919eefba89180e86

@@ -1,0 +1,12 @@
+Drawing a window can hang when another core allocates memory
+
+DocRecalc() deletes what a document holds only for a moment, such as the
+cursor's place, and a terminal's oldest entries.  Each entry takes its margins,
+header and colors from the one before it: from the memory of the entry that it
+has just freed.  Most often they still are there.  But the document's memory
+belongs to its task, and the window manager draws it from another core.  If the
+task gets that very block in between, the settings are whatever it writes: the
+text is in the wrong place or color, or the window manager goes round and round.
+Now DocRecalc() keeps a copy of them.
+
+original: Adam/DolDoc/DocRecalc.HC be5bf08f6899bf7b

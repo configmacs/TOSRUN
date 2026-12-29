@@ -1,0 +1,10 @@
+GrFloodFill() faults when what it draws looks like what it fills
+
+It goes on from each run of pixels to the matching ones above and below.
+That ends when the color it draws does not match.  With a dither of two
+colors, one of which is there already, with ROP_COLLISION, which draws
+nothing, or when it XORs, the same pixels match again and again.  It then
+writes past the end of its 29 MB of memory.  Now it knows which pixels are
+done, and takes no more memory than it can need.
+
+original: Adam/Gr/GrPrimatives.HC c0cf724a3a4839e3
