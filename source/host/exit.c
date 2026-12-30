@@ -56,6 +56,9 @@ void tos_exit(int status) {
 
 /* TempleOS did not come up, and will not. */
 void no_start(const char *why) {
+  size_t n;
+  char *said = opts.background ? log_take(&n) : NULL;       /* else it is on stdout */
+  if (said && n) fprintf(stderr, "%s%s", said, said[n - 1] == '\n' ? "" : "\n");
   host_log("tos: TempleOS did not start: %s", why);
   tos_exit(1);
 }

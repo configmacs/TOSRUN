@@ -102,7 +102,7 @@ const LintRule lint_rules[] = {
     {506, LINT_ERROR, "arrow-on-value", "-> is for pointers."},
     {507, LINT_WARNING, "u0-expression", "The value of a U0 function is used.  It has none."},
     {508, LINT_WARNING, "assign-u0", "The value of a U0 function is assigned.  It has none."},
-    {509, LINT_WARNING, "deref-u0", "What a U0 * points to has no size, and no value."},
+    {509, LINT_WARNING, "deref-u0", "What a U0 * points to has no size, and no value.  Nor has a variable that is a U0, or of a class without members."},
     {510, LINT_WARNING, "ignored-increment", "++ or -- of something that is no variable.  The compiler ignores it."},
     {511, LINT_ERROR, "offset-syntax", "offset() needs a class and a member: offset(CTask.task_name)."},
     {512, LINT_ERROR, "sizeof-syntax", "sizeof() needs a type or a variable, not an expression."},
@@ -235,7 +235,12 @@ void lint_except(CCmpCtrl *cc, const U8 *str) {
   lint_throw(cc, rule == 499 && cc->flags & CCF_ASM_EXPRESSIONS ? 902 : rule, (const char *)str);
 }
 
-void lint_warned(CCmpCtrl *cc, const U8 *str) { lint_soft(cc, message_rule(str), (const char *)str); }
+static LintPos fun_at;             /* the name of the function that has just ended */
+
+void lint_warned(CCmpCtrl *cc, const U8 *str) {
+  if (!strncmp((const char *)str, "Dereference U0", 14)) lint_at(fun_at, 509, "'%s' reads a U0, or an empty class: it has no value", cc->htc.fun->str);
+  else lint_soft(cc, message_rule(str), (const char *)str);
+}
 
 /* ------------------------------------------------------------ where the lexer is */
 
@@ -561,17 +566,26 @@ void lint_include(CCmpCtrl *cc) {
   Free(asked);
 }
 
+static Bool asm_exact;             /* no #if in this asm block had both its branches read */
+static void asm_unknown(void);
+
 /* The expression of an #if or #assert.  After an error in it, its line is
  * skipped, and its value is unknown. */
 static I64 cond_value(CCmpCtrl *cc, LintPos at) {
   volatile I64 v = 0;
   volatile Bool failed = FALSE;
-  const I64 flags = cc->flags;
+  const I64 flags = cc->flags, name = vague ? CCF_UNRESOLVED : 0;
   Open *const o = opened;
   CLexFile *const f = o->f;
   LintFile *const file = o->file;
+  cc->flags &= ~name;
   KTRY {
     v = LexExpression(cc);
+    if (cc->flags & name) {        /* a label, it seems, in an asm block */
+      asm_unknown();
+      lint_unknown = TRUE;
+    }
+    cc->flags = (cc->flags & ~name) | (flags & name);
   } KCATCH {
     if (Fs->except_ch != CH8("Compiler") || !is_open(f, file)) rethrow();
     cc->flags = (cc->flags & CCF_USE_LAST_U16) | (flags & ~CCF_USE_LAST_U16);
@@ -587,6 +601,7 @@ I64 lint_if(CCmpCtrl *cc, LintPos at) {
   const I64 was = errors, v = cond_value(cc, at);
   if (!lint_unknown) return v;
   if (errors == was) lint_at(at, 207, "This depends on what is known only at run time: both branches are checked");
+  asm_exact = FALSE;
   return TRUE;
 }
 
@@ -767,6 +782,12 @@ void lint_no_label(LintPos at, const U8 *name, const char *fmt) {
 #pragma GCC diagnostic pop
 }
 
+/* A name in an asm block that is no instruction, and has no ':' behind it. */
+void lint_no_ins(LintPos at, const U8 *name) {
+  if (may_be_made((char *)name)) lint_at(at, 424, "'%s' isn't known here", name);
+  else lint_at(at, 902, "'%s' is no instruction, and a label needs a ':'", name);
+}
+
 /* Is the label that the compiler is at the one that entry is?  That is so in
  * a file that was compiled already, as a part of something else. */
 Bool lint_same_label(CCmpCtrl *cc, void *entry) {
@@ -801,10 +822,35 @@ static void asm_later_check(CCmpCtrl *cc) {
 static I64 asm_blocks;
 I64 lint_asm_base(void) { return (asm_blocks++ % 2000) << 20; }
 
-/* The compiler is at the { of one. */
-void lint_asm_block(void) {
-  if (braces) brace[braces - 1].is_asm = TRUE;
+/* One begins; in_braces: the compiler is at its {. */
+void lint_asm_block(Bool in_braces) {
+  if (in_braces && braces) brace[braces - 1].is_asm = TRUE;
+  asm_exact = TRUE;
 }
+
+/* Is it known how far one place in the block is from another? */
+Bool lint_asm_exact(void) { return asm_exact && !vague; }
+
+/* The first name in a line of an asm block that nothing has defined yet: as a
+ * rule it is a label that comes later. */
+static char *asm_name;
+static LintPos asm_name_at;
+
+static void asm_name_forget(void) {            /* that of another line */
+  if (lint_pos.line == asm_name_at.line && lint_pos.file == asm_name_at.file) return;
+  free(asm_name);
+  asm_name = NULL;
+}
+
+void lint_asm_name(const U8 *name) {
+  if (!vague) return;
+  asm_name_forget();
+  if (asm_name) return;
+  asm_name = need_mem(strdup((char *)name));
+  asm_name_at = lint_pos;
+}
+
+static void asm_vague(I64 had);
 
 /* line() reads one thing in an asm block, and after an error in it the rest
  * of its line is skipped; numbers after DU8 and the like go on to a ; */
@@ -815,7 +861,9 @@ void lint_asm(Prs *p, void (*line)(Prs *p)) {
   const I64 keep = CCF_USE_LAST_U16, flags = cc->flags & ~keep, first = tokens;
   const I64 word = cc->token == TK_IDENT && cc->hash_entry && cc->hash_entry->type & HTT_ASM_KEYWORD ? cc->hash_entry->user_data0 : -1;
   const Bool data = word == AKW_DU8 || word == AKW_DU16 || word == AKW_DU32 || word == AKW_DU64 || word == AKW_IMPORT || word == AKW_BINFILE;
+  const I64 had = lint_nfinds;
   volatile Bool failed = FALSE;
+  asm_name_forget();
   KTRY {
     line(p);
   } KCATCH {
@@ -826,13 +874,17 @@ void lint_asm(Prs *p, void (*line)(Prs *p)) {
     cc->flags = (cc->flags & keep) | flags;
     failed = TRUE;
   } KEND
+  if (asm_name) asm_vague(had);
   if (!failed) return;
   const LintPos at = lint_pos;
   if (tokens == first) Lex(cc);
   if (data)
     while (cc->token && cc->token != ';' && cc->token != '}') Lex(cc);
   else if (lint_end.line == at.line)           /* it isn't the first thing in its line */
-    while (cc->token && cc->token != '}' && lint_pos.line == at.line && lint_pos.file == at.file) Lex(cc);
+    for (I64 line = at.line, last = 0; cc->token && cc->token != '}' && lint_pos.file == at.file && (lint_pos.line == line || last == ','); Lex(cc)) {
+      line = lint_pos.line;
+      last = cc->token;
+    }
 }
 
 /* The start of a function, in the text behind its type?  Its name: *_name. */
@@ -1047,7 +1099,7 @@ static void later_check(void) {
     const char *line = h && h->type & (HTG_SRC_SYM & ~HTT_DEFINE_STR) && h->src_link ? strrchr((char *)h->src_link, ',') : NULL;
     const char *link = line ? (char *)h->src_link + 3 : NULL, *name = line ? strrchr(link, '/') : NULL, *file = strrchr(l->at.file->name, '/');
     file = file ? file + 1 : l->at.file->name;
-    if (name && !strncasecmp(name + 1, file, MinI64(line - name - 1, strlen(file)))) {
+    if (l->msg && name && !strncasecmp(name + 1, file, MinI64(line - name - 1, strlen(file)))) {
       char *msg = NULL;
       if (asprintf(&msg, "%s before line %s", l->msg, line + 1) >= 0) {
         free(l->msg);
@@ -1057,6 +1109,25 @@ static void later_check(void) {
     free(later[i].name);
   }
   nlater = 0;
+}
+
+/* A line of an asm block has an undefined name, asm_name. */
+static void asm_unknown(void) {
+  if (asm_name && !said_before(asm_name)) lint_at(asm_name_at, 424, "'%s' isn't known here", asm_name);
+}
+
+/* Where the names of other files aren't known it can be a class, a number or a
+ * register as well as a label, so what seems to be wrong with the line, the
+ * findings from had on, may be right: they are taken back. */
+static void asm_vague(I64 had) {
+  Bool any = FALSE;
+  for (LintFinding *f = lint_finds + had; f < lint_finds + lint_nfinds; f++)
+    if (f->rule->num >= 400 && f->rule->num != 424) {
+      free(f->msg);
+      f->msg = NULL;
+      any = TRUE;
+    }
+  if (any) asm_unknown();
 }
 
 /* A word of C where HolyC has another, or none ("").  *_c: the class that is
@@ -1123,6 +1194,13 @@ void lint_name_unknown(CCmpCtrl *cc) {
   else undefined(name, 418, "'%s' is not defined", name);
 }
 
+/* Behind a name that nothing has defined: is this another one, and can both be
+ * #defines with strings, as in F(NAME NAME "abc")? */
+Bool lint_is_text(CCmpCtrl *cc) {
+  const I64 next = is_new(cc) ? lint_peek(cc) : 0;
+  return next == '"' || (vague && next && strchr(",)", (int)next));
+}
+
 void lint_no_member(CCmpCtrl *cc, CHashClass *c) {
   if (cc->token != TK_IDENT) lint_throw(cc, 503, "The name of a member is missing at ");
   for (CHashClass *b = c; b; b = b->base_class)
@@ -1187,6 +1265,12 @@ int lint_unknown_stmt(Prs *p, CHashExport **_type) {
     if (!is_enum) declare(cc, last, TRUE);
     return LINT_IS_DONE;
   }
+  const size_t reg = strncmp((char *)s, "noreg ", 6) ? strncmp((char *)s, "reg ", 4) ? 0 : 4 : 6;
+  s += reg;                                    /* T reg *x, T reg R12 *x */
+  while (*s == ' ') s++;
+  const U8 *after = s + word_len(s);
+  while (*after == ' ') after++;
+  if (reg == 4 && (*after == '*' || word_len(after))) s = after;
   while (*s == '*' || *s == ' ') s++;          /* T x; T *x= T *x[ */
   s += word_len(s);
   const Bool decl = word_len(ahead(cc, NULL)) || *ahead(cc, NULL) == '*';
@@ -1382,6 +1466,7 @@ void lint_fun_begin(void) {
 Bool lint_fun_end(Prs *p, CHashFun *f, LintPos at) {
   CCmpCtrl *cc = p->cc;
   said_forget();
+  fun_at = at;
   if (errors != fun_errors) return FALSE;
   if (f->return_class->size && !(cc->flags & CCF_HAS_RETURN) && !lint_is_any(f->return_class))
     lint_at(at, 321, "'%s' returns no value", f->str);

@@ -273,6 +273,16 @@ def test_includes():
         assert not d.lint('Last.HC'), 'Part.HC is beside it, and not in it'
         d.put('Part.HC', 'CThing thing;\nU0 Main()\n{\n  I64 unused;\n  goto gone;\n}\n')
         assert rules_at(d.lint('Run.HC')) == [(5, 'TL406')], 'an error of the end of a function, and no warning'
+        # The files that were asked for come first, and one after the other.
+        d.put('Top.HC', '\n\n\nI64 a=no_a;\n#include "Two"\n#include "One"\nI64 b=no_b;\n')
+        for name in 'One.HC', 'Two.HC':
+            d.put(name, 'I64 c=no_c;\n\n\nI64 d=no_d;\n\n\n\nI64 e=no_e;\n'.replace('no_', name[0]))
+        three = [1, 4, 8]
+        assert [f[:2] for f in d.lint('Top.HC')] == [('Top.HC', 4), ('Top.HC', 7)] + [(n, l) for n in ('Two.HC', 'One.HC') for l in three]
+        assert [f[:2] for f in d.lint('One.HC', 'Top.HC')] == (
+            [('One.HC', l) for l in three] + [('Top.HC', 4), ('Top.HC', 7)] + [('Two.HC', l) for l in three])
+        for name in 'Top.HC', 'One.HC', 'Two.HC':
+            os.remove(os.path.join(d.name, name))
         d.put('Gone.HC', '#include "Nothing"\n#include "~/Nothing"\n#include "Gone"\n#include "::/Kernel/KernelA.HH"\n')
         assert rules_at(d.lint('Gone.HC')) == [(1, 'TL204'), (2, 'TL205'), (3, 'TL211')]
         d.put('Drive.HC', '#include "Q:/X"\n#exe {Cd("Q:/");}\nasm {\n\tBINFILE "Q:/X";\n\tBINFILE "X";\n}\nI64 a=b;\n')
@@ -423,11 +433,141 @@ done:
 '''
 
 
+# Between the first two labels both branches are read, so nothing can be said about jumps there.
+JUMPS = '''I64 on=GetTSC;
+asm {
+_JUMP1::
+	JZ	@@05
+#if on
+	DU8	100 DUP(0);
+#else
+	DU8	100 DUP(1);
+#endif
+@@05:	JZ	_JUMP1
+	JMP	I8 _JUMP1
+	JCXZ	_JUMP1
+	JMP	I32 @@10
+@@10:	RET
+}
+asm {
+_JUMP2::
+	JZ	@@05
+	DU8	200 DUP(0);
+@@05:	JMP	I8 _JUMP2
+	JMP	I32 _JUMP3
+_JUMP3::
+	RET
+}
+'''
+
+
 def test_asm():
     """labels in and between asm blocks"""
     with Folder({'A.HC': ASM}) as d:
         got = d.lint('A.HC')
         assert rules_at(got) == [(7, 'TL418'), (12, 'TL305'), (15, 'TL418'), (22, 'TL406')], '\n'.join(map(str, got))
+        # One in a function is a global one, too.
+        d.put('In.HC', 'I64 F(I64 x)\n{\n  return x;\nasm {\n_G::\tRET1\t8\n}\n}\n_extern _G I64 G(I64 x);\n_extern _H I64 H(I64 x);\nG(F(1))+H(1);\n')
+        assert rules_at(d.lint('In.HC')) == [(9, 'TL418')]
+        d.put('Jumps.HC', JUMPS)
+        got = d.lint('Jumps.HC')
+        assert rules_at(got) == [(5, 'TL207'), (18, 'TL902'), (20, 'TL902'), (21, 'TL903')], '\n'.join(map(str, got))
+
+
+# All of this can be right, if other files have the names that aren't known here.
+ALONE = r'''Cd(__DIR__);;
+#include "Sub/B"
+CList a={{1,2},{3,"x"}},*b=MAlloc(sizeof(CList));
+I64 F(CList reg *l,I64 msg)
+{
+  CList reg *e=l,noreg *last=NULL;
+  CPair reg R12 *p=e->first,noreg pair;
+  if (e->next(CList *)->num==MAX_NUM && !StrCmp(l->name(CList *)->name,DIR_NAME FILE_NAME ".TXT")) {
+    Print(FMT_A FMT_B,last,Sin(1.0));
+    Del(DIR_NAME FILE_NAME);
+  }
+  switch (msg) {
+    case MSG_A: return StrLen("abc");
+    case MSG_B:
+    case: break;
+    case MSG_C...7: break;
+    case:
+    case 9: e++;
+  }
+  return InB(5)+e->num(CPair).x+p->x+pair.y;
+}
+asm {
+_ALONE::
+	PUSH_ALL_REGS
+	MOVZX	RAX,U8 SF_FIRST[RBP]
+	MOV	RCX,U64 CList.num[RAX]
+	MOV	U64 CList.last[RAX],RCX
+	MOV	RBX,U64 [&list.first]
+	TEST	U32 CList.flags[RSI],
+		1<<LISTf_A|1<<LISTf_B
+	#assert CList.num==CPair.x
+	CALL	&FarAway
+	CMP	RAX,MAX_NUM
+	JE	@@05
+	ADD	SF_FIRST[RBP],5
+@@05:	POP_ALL_REGS
+	RET
+NUM_TABLE:	DU64	MAX_NUM,ToI64(1.5),sizeof(CList);
+	DU8	MAX_NUM DUP(0);
+}
+F(b,_ALONE)+A_IN_B;
+'''
+
+# And this can't.
+ALONE_WRONG = r'''I64 F(I64 msg)
+{
+  I64 n=5;
+  switch (msg) {
+    case 4:
+    case MSG_A:
+    case 4: return MSG_A;
+  }
+  return msg(CList *)->num+;
+}
+asm {
+	MOV	RAX,CList.num
+	MOV	RAX,[RBX
+	MOV	RCX,RDX,5	MOV	CList.num,1
+}
+Option(OPTf_WARN_UNUSED_VAR,OFF);
+U0 G()
+{
+  I64 n=5;
+}
+F(1); G;
+#include "Nothing"
+'''
+
+
+def test_alone():
+    """--no-tree: what may be in other files is no error"""
+    with Folder({'A.HC': ALONE, 'Sub/B.HC': '#define A_IN_B 1\n', 'W.HC': ALONE_WRONG}) as d:
+        got = d.lint('--no-tree', 'A.HC')
+        assert got and {f[5] for f in got} == {'TL424'}, '\n'.join(map(str, got))
+        got = d.lint('--no-tree', '--quiet', 'W.HC')
+        assert rules_at(got) == [(7, 'TL413'), (9, 'TL501'), (14, 'TL501'), (14, 'TL902'), (22, 'TL204')], '\n'.join(map(str, got))
+
+
+def test_own_programs():
+    """there are no errors in the programs that TOS runs: tests/ and demo/"""
+    programs = [os.path.join(ROOT, 'demo', f) for f in sorted(os.listdir(os.path.join(ROOT, 'demo'))) if f.endswith('.HC')]
+    for f in sorted(os.listdir(os.path.join(ROOT, 'tests'))):
+        name = os.path.join(ROOT, 'tests', f)
+        if f.endswith('.HC') and not re.search(r'^//expect.*ERROR', open(name, encoding='cp437').read(), re.M):
+            programs.append(name)
+    assert len(programs) > 100
+    with Folder({}) as d:
+        errors = [f for f in d.lint(*programs, rc=None) if f[3] == 'error']
+        assert not errors, '\n'.join(map(str, errors))
+        # What TOS adds to Adam is known, too, but not where nothing of Adam is.
+        d.put('View.HC', 'I64 x,y,w,h;\nViewGet(&x,&y,&w,&h);\nViewSet(x,y,w,h);\n')
+        assert not d.lint('View.HC')
+        assert {f[3] for f in d.lint('--no-tree', 'View.HC')} == {'note'}
 
 
 # ------------------------------------------------------------ damage

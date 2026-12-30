@@ -436,12 +436,15 @@ static Bool AsmStoreNum(CCmpCtrl *cc, CAsmNum2 *num2, I64 cnt, Bool U8_avail) {
       default: continue;
     }
     Bool undef = num2->num.local_asm_undef_hash || num2->num.glbl_asm_undef_hash;
+    const Bool vague = lint_on && !num2->imm_flag && !lint_asm_exact();
     if (undef)
       AsmUnresolvedAdd(cc, num2->num.machine_code, iet + num2->imm_flag, aotc->rip, num2->rel,
                        num2->num.local_asm_undef_hash, num2->num.glbl_asm_undef_hash,
                        cc->lex_include_stk->line_num, U8_avail);
-    else if (!num2->imm_flag && !(lo <= num2->num.i && num2->num.i <= hi))
-      LexExcept(cc, (U8 *)"Branch out of range at ");
+    else if (!num2->imm_flag && !(lo <= num2->num.i && num2->num.i <= hi) && !vague) {
+      if (!lint_on) LexExcept(cc, (U8 *)"Branch out of range at ");
+      lint_at(ins_at, 902, "This jump goes too far for an I%ld", (long)n * 8);
+    }
     U32 sym = num2->num.abs_cnts.externs;
     if (num2->imm_flag) {
       if (num2->num.abs_cnts.abs_addres & 1) aot_abs_add(aotc, aat, 0);
@@ -450,7 +453,7 @@ static Bool AsmStoreNum(CCmpCtrl *cc, CAsmNum2 *num2, I64 cnt, Bool U8_avail) {
       if (num2->num.abs_cnts.c_addres & 1) aot_abs_add(aotc, aat + 1, sym);   /* AAT_SUB_ */
     }
     aot_store(cc, num2->num.i, n);
-    if (n > 1 && U8_avail && !undef && !num2->imm_flag && -124 <= num2->num.i && num2->num.i <= 123) {
+    if (n > 1 && U8_avail && !undef && !num2->imm_flag && -124 <= num2->num.i && num2->num.i <= 123 && !vague) {
       if (lint_on) lint_at(ins_at, 903, "The jump is short enough for I8");
       else LexWarn(cc, (U8 *)"could use I8 displacement at ");
       return FALSE;
@@ -950,6 +953,7 @@ static void AsmResolve(CCmpCtrl *cc, CAsmUnresolvedRef *tmpu, U8 *label, Bool un
         tmpie->type = (U8)tmpu->type;
       }
   } else if (!(tmpu->type & IEF_IMM_NOT_REL)) {
+    if (lint_on && !lint_asm_exact()) return;
     res -= tmpu->rel_rip;
     if ((tmpu->type == IET_REL_I8 && !(I8_MIN <= res && res <= I8_MAX)) ||
         (tmpu->type == IET_REL_I16 && !(I16_MIN <= res && res <= I16_MAX))) {
@@ -978,7 +982,7 @@ static void AOTLocalsResolve(CCmpCtrl *cc) {
     tmpu1 = tmpu->next;
     for (CAsmUndefHash *tmpauh = tmpu->asm_undef_hash; tmpauh; tmpauh = tmpauh->next) {
       if (tmpauh->hash->type & HTF_UNRESOLVED && lint_on)
-        lint_at(ref_at(tmpu), 418, "There is no label '%s' before the next label with ::", tmpauh->hash->str);
+        lint_no_label(ref_at(tmpu), tmpauh->hash->str, "There is no label '%s' before the next label with ::");
       else if (tmpauh->hash->type & HTF_UNRESOLVED) {
         PrintErr((U8 *)"Undefined sym at line:%04d %s %s\n", tmpu->line_num,
                  aotc->last_label ? aotc->last_label : (U8 *)"", tmpauh->hash->str);
@@ -1032,7 +1036,7 @@ static void AOTGlblsResolve(Prs *p, CCmpCtrl *cc, CAOT *tmpaot) {
           } else if (lint_on) {
             if (undefined) lint_at(ref_at(tmpu), 902, "An operand can have one import");
             else if (!MODULE(cc) && !HashFind(tmpex->str, asm_names(cc), HTG_ALL - HTT_IMPORT_SYS_SYM, 1))
-              lint_at(ref_at(tmpu), 418, "'%s' is imported, but nothing has defined it", tmpex->str);
+              lint_no_label(ref_at(tmpu), tmpex->str, "'%s' is imported, but nothing has defined it");
           } else if (undefined) {
             PrintErr((U8 *)"Two imports in same expression not allowed at line:%04d %s\n", tmpu->line_num,
                      tmpex->str);
@@ -1216,7 +1220,7 @@ static void asm_line(Prs *p) {
     if (lint_on) ins_at = lint_pos;
     Lex(cc);   /* skip name */
     if (lint_on && cc->token != ':' && cc->token != TK_DBL_COLON) {
-      lint_at(ins_at, 902, "'%s' is no instruction, and a label needs a ':'", tmpex->str);
+      lint_no_ins(ins_at, tmpex->str);
       HashDel((CHash *)tmpex);
       throw_ex(CH8("Compiler"), TRUE);
     }
@@ -1248,9 +1252,11 @@ static void PrsAsmBlk(Prs *p, I64 cmp_flags) {
   const I64 old_flags = cc->flags & CCF_ASM_EXPRESSIONS;
   cc->aotc->seg_size = 64;
   cc->flags |= CCF_ASM_EXPRESSIONS;
-  if (!(cmp_flags & CMPF_ONE_ASM_INS)) {
+  if (cmp_flags & CMPF_ONE_ASM_INS) {
+    if (lint_on) lint_asm_block(FALSE);
+  } else {
     if (cc->token != '{') LexExcept(cc, (U8 *)"Expecting '{' at ");
-    if (lint_on) lint_asm_block();
+    if (lint_on) lint_asm_block(TRUE);
     Lex(cc);
   }
   while (cc->token && cc->token != '}') {

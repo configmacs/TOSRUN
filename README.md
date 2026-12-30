@@ -55,7 +55,7 @@ sudo apt install build-essential libsdl2-dev libpng-dev zlib1g-dev
 
 Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 
-- Keep `disk/` and `patches/` beside `tos`. For a whole system, put them in `/usr/share/tos`, with `tos` in `/usr/bin`; `/usr` can be another folder, such as `/usr/local`. TOS never writes there.
+- Keep `disk/` and `patches/` beside `tos`. For a whole system, put them in `/usr/share/tos`, with `tos` in `/usr/bin`; `/usr` can be another folder, such as `/usr/local`. TOS never writes there. The [libraries for Emacs](#tos-in-emacs) in `lisp/` can be anywhere: those in `/usr/share/emacs/site-lisp` take the `tos` in the `PATH`.
 - A `tos` that was built elsewhere needs a glibc at least as new as the one it was built with. For an older system, build it there.
 - The folder can be on an NTFS disk, if it is mounted so that programs may run from it (no `noexec`).
 
@@ -86,11 +86,10 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 
 - **The first word** is a command if it is exactly the name of one. A file with such a name needs a path: `tos ./list`. Otherwise it must be a file that exists. After `tos run`, one that Linux doesn't have is looked for on the mounted drives and in TempleOS: `tos run Demo/Print.HC`.
 - **Options** come before or after the files. `--` ends them, and `--name=value` is the same as `--name value`.
-
 - **Where TempleOS goes.** The first start installs it as drive C:, in `~/.local/share/tos/C`, or in `$XDG_DATA_HOME/tos/C` if that is set to an absolute path. `--root DIR` puts it in DIR instead, and so does the variable `TOS_ROOT`. DIR must exist.
 - **Exit status.** With files or `-e`, TOS ends when the programs do, with status 1 after an exception. Their text goes to standard output, too.
 - **Without a display** (neither `DISPLAY` nor `WAYLAND_DISPLAY` is set) TOS runs without a window, as with `--headless`, and doesn't say so.
-- **In the background.** `tos start` prints an ID, and `tos send ID` does something in that TOS: `tos send ID FILE.HC`, `tos send ID --type '{F1}' --screen`. With nothing after the ID it runs HolyC from standard input, line by line. Each TOS that runs has an ID, also one that was started with `tos run`. `tos stop ID` ends it. The log of one in the background is cut when it is larger than 1 MB.
+- **In the background.** `tos start` prints an ID. If TempleOS or the program can't start, it says why instead, and its status is 1. `tos send ID` does something in that TOS: `tos send ID FILE.HC`, `tos send ID --type '{F1}' --screen`. With nothing after the ID it runs HolyC from standard input, line by line. Each TOS that runs has an ID, also one that was started with `tos run`. `tos stop ID` ends it. The log of one in the background is cut when it is larger than 1 MB.
 - **Scripted.** `--type` types keys, `--wait` waits, `--shot FILE` writes a PNG of the screen, and `--screen` prints the text on it.
 - **In Emacs.** The TempleOS screen can be [in a buffer](#tos-in-emacs).
 - **Programs made with `tos build`** keep their files in `~/.local/share/NAME`, their C:, so they can't have the name `tos`.
@@ -320,6 +319,7 @@ In TOS:
 - When memory runs out inside a C function, or a task is killed there, a few small blocks can stay allocated until the task ends.
 - `PassTrace()` and the options `OPTf_NO_BUILTIN_CONST` and `OPTf_USE_IMM64` have no effect. They are about passes of TempleOS's compiler that TOS's doesn't have. In `Cmp()` they work, and `Trace()` and `Echo()` work everywhere.
 - An assignment to a calculated value, such as `a*b+=c`, is an error ("Invalid lval"). See [Statements and declarations](#statements-and-declarations).
+- A regular polygon with 11, 15, 22 or 30 sides lacks one of them. See [Deviations of TOS's own](#deviations-of-toss-own).
 - Several TOS that run at the same time share C:. At its start each reads all text files there, and TempleOS's `ACInit` doesn't check that a file it has listed still exists. If another TOS deletes it in that moment, the start stops with a page fault in `ACSingleFileAdd`. With G in the debugger it goes on.
 
 In programs made with `tos build`:
@@ -335,8 +335,8 @@ The tests need Python 3.
 | Command                             | What it tests                                                 |
 |-------------------------------------|---------------------------------------------------------------|
 | `python3 tests/run.py -j 6`         | the HolyC tests: 135                                          |
-| `python3 tests/cli.py -j 6`         | command line, drives, instances, Emacs: 62                    |
-| `python3 tests/lint.py`             | `tos lint`: 15; a case for each rule is in `tests/lint`       |
+| `python3 tests/cli.py -j 6`         | command line, drives, instances, Emacs: 63                    |
+| `python3 tests/lint.py`             | `tos lint`: 17; a case for each rule is in `tests/lint`       |
 | `python3 tests/extract.py`          | `tos extract`: 12, one of them against TempleOS's `Sprite3()` |
 | `python3 tests/ossuite.py -j 8`     | TempleOS's own test suite: 155 steps                          |
 | `python3 tests/demos.py -j 8 -s 3`  | every demo, game and app: 163 programs                        |
@@ -346,10 +346,10 @@ The tests need Python 3.
 | `python3 tests/fuzz/fuzz.py 2000 60`| random programs: TOS's compiler against TempleOS's            |
 | `python3 tests/fuzz/fuzz.py -k`     | kernel functions against TempleOS's                           |
 
-All of them passed on 29 December 2026. Each says at its head how to use it.
+All of them passed on 30 December 2026. Each says at its head how to use it.
 
 - **Drives.** The tests put their drives in `$TMPDIR` or `/tmp`, the last three in `build/`, and leave your C: alone. They need 300 MB. If they can't install TempleOS, `/tmp` is full: set `TMPDIR` to a folder with more room.
-- **Time.** `run.py` and `cli.py` side by side take 40 s, `lint.py` 8 s, `extract.py` 15 s, `ossuite.py` 45 s, `nomem.py` 90 s, `demos.py` 1 to 2 minutes, `chaos.py` 35 s and `aot.py` 3 s. Run `demos.py` alone: beside others its programs run out of time.
+- **Time.** `run.py` and `cli.py` side by side take 40 s, `lint.py` 8 s, `extract.py` 15 s, `ossuite.py` and `demos.py` 45 s each, `nomem.py` 90 s, `chaos.py` and `fuzz.py` 35 s each, `fuzz.py -k` 7 s and `aot.py` 3 s. Run `demos.py` alone: beside others its programs run out of time. The two runs of `fuzz.py` use the same drives, so do one after the other.
 - **Memory.** With little free memory, tests fail for no fault of TOS. Use a smaller `-j`.
 - **One test:** `tests/run.py -v tests/X.HC`, or `tests/cli.py -v NAME`. The head of `tests/run.py` explains the `//` lines at the start of a test.
 - **TempleOS itself.** `tests/qemu.py FILE.HC` runs a program there, in QEMU. It needs a disk image with TempleOS, whose name you give with `-i` or in the variable `TEMPLEOS_IMG`. With `-i`, `tests/aot.py` compares with that TempleOS, and starts the CD that `DoDistro` made in TOS.
@@ -902,7 +902,9 @@ Eleven of the project's tests hold about 1,600 such values, taken from TempleOS'
 
 #### Deviations of TOS's own
 
-None is known: none of the 72,000 [random programs](#random-programs) differs by a fault of TOS's compiler. What differs by intent, and what is missing, is under [Different on purpose](#different-on-purpose) and [Known limits](#known-limits).
+One is known that can be seen. TempleOS calculates with 80 bits as long as values stay on the x87's stack, and TOS with 64, so the last bit of an F64 can differ. Where the F64 is cut to an integer, that can make it 1 less. TempleOS's `RegPoly()` gets the number of sides like that, from `2*π*sides/(2*π)`. With 11, 15, 22 or 30 sides, and with 76 more of the numbers up to 1,000, TOS draws one too few, and the polygon stays open. `tos extract` draws all of them.
+
+None of the 72,000 [random programs](#random-programs) differs by a fault of TOS's compiler. What differs by intent, and what is missing, is under [Different on purpose](#different-on-purpose) and [Known limits](#known-limits).
 
 ### Messages and debugging
 

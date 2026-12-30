@@ -278,7 +278,12 @@ static void env_take(const char *env) {
     }
 }
 
-Bool video_possible(void) { return getenv("DISPLAY") || getenv("WAYLAND_DISPLAY") || getenv("SDL_VIDEODRIVER"); }
+static Bool env_has(const char *name) {
+  const char *e = getenv(name);
+  return e && *e;
+}
+
+Bool video_possible(void) { return env_has("DISPLAY") || env_has("WAYLAND_DISPLAY") || env_has("SDL_VIDEODRIVER"); }
 
 /* Have the window's thread look at want; with mu held. */
 static const char *ask(void) {

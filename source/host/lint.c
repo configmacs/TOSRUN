@@ -30,7 +30,7 @@ typedef struct File {
   struct File *stands_for;         /* a COPY: of this file, or NULL */
   struct File **by;                /* the files that #include it */
   int nby, cap;
-  I64 num;                         /* its place in the report */
+  I64 num;                         /* its place in the report; 0 in one that was not asked for: none yet */
   Bool indexed, compiled, reached; /* its #includes are known; it was compiled for itself; roots() was here */
 } File;
 
@@ -541,6 +541,17 @@ static void compile(File *f, Bool start) {
   Free(name);
 }
 
+/* Compiles the declarations in text.  Nobody hears what is wrong with them:
+ * the file that they seem to be in isn't one that is checked. */
+static void declare(U8 *text, const char *name) {
+  static LintFile file;
+  CCmpCtrl *cc = CmpCtrlNew(text, 0, (U8 *)name);
+  file.name = (char *)name;
+  lint_pos = (LintPos){&file, 1, 1};
+  lint_compile(cc, &file);
+  CmpCtrlDel(cc);
+}
+
 /* What each program can count on, even if it is looked at alone (--no-tree):
  * KernelA.HH begins with it. */
 static void basics(void) {
@@ -562,11 +573,18 @@ static void basics(void) {
       "I32i union I32 {I8i i8[4]; U8i u8[4]; I16 i16[2]; U16 u16[2];};\n"
       "U64i union U64 {I8i i8[8]; U8i u8[8]; I16 i16[4]; U16 u16[4]; I32 i32[2]; U32 u32[2];};\n"
       "I64i union I64 {I8i i8[8]; U8i u8[8]; I16 i16[4]; U16 u16[4]; I32 i32[2]; U32 u32[2];};\n"
-      "extern U0 Print(U8 *fmt,...);\nextern U0 PutChars(U64 ch);\n";              /* for strings as statements */
-  static LintFile file = {.name = "KernelA.HH"};
-  CCmpCtrl *cc = CmpCtrlNew(StrNew((U8 *)text, NULL), 0, (U8 *)"C:/Kernel/KernelA.HH");
-  lint_compile(cc, &file);
-  CmpCtrlDel(cc);
+      "extern U0 Print(U8 *fmt,...);\nextern U0 PutChars(U64 ch);\n"               /* for strings as statements */
+      "extern Bool Cd(U8 *dirname=NULL,Bool make_dirs=FALSE);\nextern Bool Option(I64 num,Bool val);\n"      /* see lint_ran() */
+      "#define OPTf_ECHO 0\n#define OPTf_TRACE 1\n#define OPTf_WARN_UNUSED_VAR 0x10\n#define OPTf_WARN_PAREN 0x11\n"
+      "#define OPTf_WARN_DUP_TYPES 0x12\n#define OPTf_WARN_HEADER_MISMATCH 0x13\n"
+      "#define __LINE__ 0\n#define __CMD_LINE__ 0\n#define __FILE__ \"\"\n#define __DIR__ \"\"\n"                 /* see lint_define() */
+      "#define __DATE__ \"01/01/00\"\n#define __TIME__ \"00:00:00\"\n";
+  declare(StrNew((U8 *)text, NULL), "C:/Kernel/KernelA.HH");
+  /* The kernel's names are no functions as long as nothing declares them. */
+  for (I64 i = 0; i <= sys_hash_root->mask; i++)
+    for (CHash **pp = &sys_hash_root->body[i]; *pp;)
+      if ((*pp)->type & HTT_EXPORT_SYS_SYM) *pp = (*pp)->next;
+      else pp = &(*pp)->next;
   lint_alone = TRUE;
 }
 
@@ -586,6 +604,7 @@ static void check_all(void) {
       if (opts.lint.debug && !start->f.wanted) target_add(start, start->f.name);
       compile(now(start), TRUE);
       booting = FALSE;
+      declare(adam_patch_decls(), "C:/StartOS.HC");             /* what TOS adds to Adam */
     } else {
       fprintf(stderr, "tos: %s has no StartOS.HC: the names it defines are unknown\n", tree);
       failed = TRUE;
@@ -630,14 +649,18 @@ static Bool same_place(const LintPos *a, const LintPos *b) { return a->file == b
  * that turns that on wants to know. */
 static Bool told(const LintFinding *f) {
   const int c = choice(f->rule->num);
-  if (c < 0 || (f->rule->severity == LINT_NOTE && opts.lint.quiet)) return FALSE;
+  if (!f->msg || c < 0 || (f->rule->severity == LINT_NOTE && opts.lint.quiet)) return FALSE;
   return c > 0 || !f->rule->off || f->rule->num == 314 || f->rule->num == 427;
 }
 
 /* Of errors at one place the first counts: the others come from it. */
 static int report(void) {
   I64 num[3] = {0}, read = 0;
-  qsort(lint_finds, lint_nfinds, sizeof *lint_finds, finding_cmp);
+  for (LintFinding *f = lint_finds; f < lint_finds + lint_nfinds; f++) {         /* the #included files come after the others */
+    File *const g = (File *)f->at.file;
+    if (!g->f.wanted && !g->num) g->num = nfiles++;
+  }
+  if (lint_nfinds) qsort(lint_finds, lint_nfinds, sizeof *lint_finds, finding_cmp);
   for (LintFinding *f = lint_finds, *end = f + lint_nfinds, *at = f; f < end; f++) {
     if (!same_place(&at->at, &f->at)) at = f;
     if (!told(f)) continue;

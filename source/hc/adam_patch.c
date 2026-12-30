@@ -430,6 +430,19 @@ void adam_patch_decl(CCmpCtrl *cc, const U8 *name) {
   Free(buf);
 }
 
+/* All of them, for tos lint: it checks TempleOS's own bodies, and programs
+ * know TOS's functions, too. */
+U8 *adam_patch_decls(void) {
+  U8 *res = StrNew((U8 *)"", NULL);
+  for (size_t i = 0; i < ARRAY_LEN(patches); i++)
+    if (patches[i].decl) {
+      U8 *const was = res;
+      res = MStrPrint((U8 *)"%s%s", (I64)was, (I64)patches[i].decl);
+      Free(was);
+    }
+  return res;
+}
+
 /* At the function's '{': if it is patched, skip the TempleOS body (the
  * token is left on its closing '}') and lex the TOS body instead; after
  * that body the lexer returns to the file, after the skipped one. */

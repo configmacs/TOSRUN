@@ -53,6 +53,7 @@ void LexAttachFile(CCmpCtrl *cc, const U8 *abs_filename);
 U8 *adam_patch_file(const U8 *name, U8 *src, I64 *size);
 void adam_patch_decl(CCmpCtrl *cc, const U8 *name);
 void adam_patch_body(CCmpCtrl *cc, const U8 *name);
+U8 *adam_patch_decls(void);
 #endif
 void LexAttachDoc(CCmpCtrl *cc, CLexFile *tmpf, CDoc *doc, U8 *abs_filename, CDocEntry *doc_e, I64 col);
 U8 *LexExtStr(CCmpCtrl *cc, I64 *_size, Bool lex_next);

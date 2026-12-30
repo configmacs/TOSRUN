@@ -10,7 +10,7 @@ extern void hc_SysTry(void);    /* arch.S, HolyC ABI */
 
 U8 *prs_str_const(const U8 *s, I64 len) {
   U8 *r = MAlloc(len + 1, CODE_TASK);
-  memcpy(r, s, len);
+  if (len) memcpy(r, s, len);
   r[len] = 0;
   if (obj_on) obj_new(OB_STR, r, len + 1, r);
   return r;
@@ -885,6 +885,10 @@ static void init_obj(Prs *p, IBuf *b, I64 off, CHashClass *c, CArrayDim *d) {
     Lex(cc);
     return;
   }
+  if (lint_on && cc->token == '{' && lint_is_any(c)) {
+    lint_skip_block(cc);
+    return;
+  }
   I64 type, r = 0, sz = cls_size(cf);
   obj_live = FALSE;
   U8 *code = LexExpression2Bin(cc, &type);
@@ -1018,6 +1022,7 @@ static void prs_fun_body(Prs *fp, CHashFun *f) {
     prs_stmt(fp, 0, NULL, 0);
     lint_labels(fp, asm_refs_label);
     if (!empty && lint_fun_end(fp, f, at)) regs_choose(fp);     /* it has warnings, too */
+    asm_fun_fixups(fp, NULL);
     LBtr(&f->flags, Cf_EXTERN);
     return;
   }
@@ -1355,6 +1360,7 @@ static void prs_switch(Prs *p, I64 try_cnt) {
   const LintPos sw_at = lint_word;
   LintPos at;
   Bool unknown = FALSE;           /* tos lint: not all cases are known */
+  Bool k_unknown = FALSE;         /* and the last one isn't */
   if (cc->token == '(')
     nobound = FALSE;
   else if (cc->token == '[')
@@ -1438,12 +1444,16 @@ static void prs_switch(Prs *p, I64 try_cnt) {
           }
           if (cc->token == ':')
             k_start = k_start == I64_MIN ? 0 : k_start + 1;
-          else
+          else {
             k_start = LexExpressionI64(cc);
-          if (lint_on && cc->token != ':' && (unknown |= lint_unknown)) {
+            k_unknown = lint_on && lint_unknown;
+          }
+          if (k_unknown) {
+            unknown = TRUE;
             if (cc->token == TK_ELLIPSIS) {
               Lex(cc);
               k_start = LexExpressionI64(cc);
+              k_unknown = lint_unknown;
             }
             sw_colon(cc);
             break;
@@ -1458,7 +1468,7 @@ static void prs_switch(Prs *p, I64 try_cnt) {
             k_end = LexExpressionI64(cc);
             sw_colon(cc);
             if (lint_on && lint_unknown) {
-              unknown = TRUE;
+              unknown = k_unknown = TRUE;
               break;
             }
             if (k_end < lo) lo = k_end;
@@ -1597,13 +1607,14 @@ static void asm_emit(Prs *p, CAOT *aot) {
   p->has_code = TRUE;
 }
 
+/* In tos lint there is no code: it makes the labels known. */
 static void asm_fun_fixups(Prs *p, U8 *code) {
   AsmBlk *b = p->asm_blks;
   p->asm_blks = NULL;
   while (b) {
     AsmBlk *n = b->next;
     b->aot->buf = code;
-    b->aot->rip = label_pos(b->at);
+    b->aot->rip = lint_on ? 0 : label_pos(b->at);
     asm_fixup(p->cc, b->aot, p);
     free(b);
     b = n;

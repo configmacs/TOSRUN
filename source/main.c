@@ -103,9 +103,10 @@ static void drives_init(void) {
 /* ------------------------------------------------------------ programs */
 
 /* tos file.HC: once TempleOS is up, the programs run in a terminal of
- * their own (kernel/prog.c), and TOS ends when they do. */
+ * their own (kernel/prog.c), and TOS ends when they do.  In the background
+ * it ends only if they could not even begin: tos start waits for that. */
 static void first_over(HostJob *j) {
-  if (!opts.background) tos_exit(j->status | steps_failed);
+  if (!opts.background || !j->begun) tos_exit(j->status | steps_failed);
 }
 
 static void first_start(void) {

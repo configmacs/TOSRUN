@@ -158,6 +158,7 @@ static char *conn_bytes(Conn *c, size_t n) {
 
 static char my_id[ID_MAX + 1];
 static int lsock = -1;
+static int ready_fd = -1;          /* to tos start, until this TOS in the background is ready */
 static Bool rebooting;
 static time_t started;
 
@@ -352,6 +353,23 @@ static const char *what_runs(void) {
   return s;
 }
 
+static void conn_close(Conn *c) {
+  done(c, 0, NULL);
+  tos_close();
+}
+
+/* There is no memory for a thread: only tos stop gets what it asks for. */
+static void conn_poor(int fd) {
+  static Conn c;
+  char l[256];
+  struct timeval tv = {1, 0};
+  c.fd = fd;
+  c.at = c.have = 0;
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+  if (conn_line(&c, l, sizeof l) && !strncmp(l, "close ", 6)) conn_close(&c);
+  close(fd);
+}
+
 static void *conn_main(void *arg) {
   Conn *c = arg;
   char l[256], name[16];
@@ -362,6 +380,7 @@ static void *conn_main(void *arg) {
   while (here && conn_line(c, l, sizeof l)) {
     long v[4] = {0}, len = 0;
     if (sscanf(l, "%15s %ld %ld %ld %ld %ld", name, v, v + 1, v + 2, v + 3, &len) != 6 || len < 0) break;
+    if (!strcmp(name, "close")) conn_close(c);
     char *text = conn_bytes(c, (size_t)len);
     if (!text) break;
     if (!strcmp(name, "attach")) {
@@ -392,9 +411,6 @@ static void *conn_main(void *arg) {
     } else if (!strcmp(name, "mount")) {
       here = conn_mount(c, (int)v[0], text);
       text = NULL;
-    } else if (!strcmp(name, "close")) {
-      done(c, 0, NULL);
-      tos_close();
     } else {
       Step s = {.kind = -1, .str = text, .view = {v[0], v[1], v[2], v[3]}};
       for (int i = 0; i < (int)ARRAY_LEN(step_names); i++)
@@ -430,16 +446,15 @@ static void *listen_main(void *arg) {
     struct ucred u;
     socklen_t n = sizeof u;
     pthread_t t;
-    Conn *c = calloc(1, sizeof *c);
-    if (!c || getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &u, &n) || (u.uid != geteuid() && u.uid)) {
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &u, &n) || (u.uid != geteuid() && u.uid)) {
       close(fd);
-      free(c);
       continue;
     }
-    c->fd = fd;
-    if (pthread_create(&t, NULL, conn_main, c)) {
-      close(fd);
+    Conn *c = calloc(1, sizeof *c);
+    if (c) c->fd = fd;
+    if (!c || pthread_create(&t, NULL, conn_main, c)) {
       free(c);
+      conn_poor(fd);
       continue;
     }
     pthread_setname_np(t, "tos-client");
@@ -448,11 +463,16 @@ static void *listen_main(void *arg) {
   return NULL;
 }
 
+/* Does tos start still wait?  Then it prints the log, and removes it. */
+static Bool start_waits(void) {
+  struct pollfd p = {.fd = ready_fd};
+  return p.fd >= 0 && !poll(&p, 1, 0);     /* else that command is gone */
+}
+
 static void remote_stop(void) {
   char p[sizeof(((struct sockaddr_un *)0)->sun_path)];
-  if (lsock < 0) return;
   unlink(id_file(p, my_id, ".sock"));
-  if (opts.background && !rebooting) unlink(id_file(p, my_id, ".log"));
+  if (opts.background && !rebooting && !start_waits()) unlink(id_file(p, my_id, ".log"));
 }
 
 /* Reboot() starts TOS over in this process: the command line for that, with
@@ -529,21 +549,24 @@ void remote_claim(void) {
     claim(id);
   }
   if (lsock < 0 && must) host_die("can't make a socket in %s: %s", sock_dir(), strerror(errno));
+  if (lsock < 0) return;
+  tos_at_exit(remote_stop);
+  atexit(remote_stop);                     /* host_die() */
 }
 
 /* Listen. */
 void remote_start(void) {
   pthread_t t;
   if (lsock < 0) return;
-  tos_at_exit(remote_stop);
-  if (pthread_create(&t, NULL, listen_main, NULL)) return;
+  if (pthread_create(&t, NULL, listen_main, NULL)) {
+    if (opts.background) host_die("can't start a thread");
+    return;
+  }
   pthread_setname_np(t, "tos-remote");
   pthread_detach(t);
 }
 
 /* ------------------------------------------------------------ tos start */
-
-static int ready_fd = -1;
 
 /* Go on in a process of its own, without the terminal this command runs
  * in; the command waits until background_ready() and prints the ID. */
@@ -569,6 +592,7 @@ void background(void) {
     }
     FILE *f = fopen(log, "r");             /* it ended: with these messages */
     for (int ch; f && (ch = fgetc(f)) != EOF;) fputc(ch, stderr);
+    unlink(log);
     host_log("tos: TempleOS ended before it was ready");
     _exit(1);
   }

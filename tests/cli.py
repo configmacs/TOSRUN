@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tests/cli.py --- tests of the tos command: its options, drives, patches,
-steps and instances.
+steps and instances; and of the Emacs libraries, by tests/tos-*-tests.el.
 
     tests/cli.py [-j N] [-v] [NAME ...]
 
@@ -501,7 +501,7 @@ U8 *a="$5, $LK 6$",*b="$LK,\"T\",A=\"FI:x\"$"; //$FG
     has(b.tos('p/Bin.HC', rc=1, secs=10)[0], 'I64 x...=;')
 
 
-# ------------------------------------------------------------ -o
+# ------------------------------------------------------------ tos build
 
 
 def run(b, name, *args, input='', rc=0, secs=20, env=None):
@@ -515,7 +515,7 @@ def run(b, name, *args, input='', rc=0, secs=20, env=None):
 
 
 def test_program(b):
-    """-o: a small program that needs nothing"""
+    """tos build: a small program that needs nothing"""
     b.write('p/Hi.HC', '#include "Lib"\nU0 Main() {I64 i; for (i=0;i<3;i++) Hello(i);}\nMain;\n')
     b.write('p/Lib.HC', 'U0 Hello(I64 i) {"hi %d\\n",i;}\n')
     b.tos('build', '--mount', 'p', '-o', 'hi', 'p/Hi.HC')
@@ -553,7 +553,7 @@ def test_program(b):
 
 
 def test_program_input(b):
-    """-o: input from a pipe, and its end"""
+    """tos build: input from a pipe, and its end"""
     b.write('Ask.HC', 'U8 *s=GetStr("Name:");\n"<%s>\\n",s;\nI64 n=GetI64("N:",7);\n"%d %5.2f\\n",n,GetF64("F:",1.0);\n')
     b.tos('build', '-o', 'ask', 'Ask.HC')
     has(run(b, 'ask', input='Ann\n42\n2.25\n')[0], '<Ann>')
@@ -569,7 +569,7 @@ def test_program_input(b):
 
 
 def test_program_values(b):
-    """-o: what the compiler needs is settled then, the rest when it runs"""
+    """tos build: what the compiler needs is settled then, the rest when it runs"""
     b.write('V.HC', '''I64 base=3,twice=base*2;
 U0 Defs() {DefinePrint("ROWS","%d",twice+1);}
 Defs;
@@ -603,7 +603,7 @@ U8 room[a];
 
 
 def test_program_module(b):
-    """-o: FS: and GS: in the program's asm; and Cmp() and Load() in its #exe{}, and not in itself"""
+    """tos build: FS: and GS: in the program's asm; and Cmp() and Load() in its #exe{}, and not in itself"""
     with open(os.path.join(ROOT, 'tests', 'AsmFsGs.HC')) as f:
         b.write('Asm.HC', f.read())
     b.tos('build', '-o', 'asm', 'Asm.HC')
@@ -686,7 +686,7 @@ Echo(OFF)0);
 
 
 def test_program_faults(b):
-    """-o: faults, caught and not"""
+    """tos build: faults, caught and not"""
     b.write('F.HC', '''I64 Zero() {return 0;}
 U0 Main(I64 *p) {
   try "%d\\n",7/Zero;
@@ -715,7 +715,7 @@ Main(8);
 
 
 def test_program_kill(b):
-    """-o: a kill waits for the end of a section that has interrupts off"""
+    """tos build: a kill waits for the end of a section that has interrupts off"""
     b.tos('build', '-o', 'cli', os.path.join(ROOT, 'tests', 'CliLock.HC'))
     out, _ = run(b, 'cli')
     has(out, 'left 0 times')
@@ -724,7 +724,7 @@ def test_program_kill(b):
 
 
 def test_program_files(b):
-    """-o: files in the program, its folders and its registry"""
+    """tos build: files in the program, its folders and its registry"""
     b.write('p/Data.TXT', 'from the file\n')
     b.write('p/Big.TXT', 'big\n')
     b.write('p/Read.HC', '''U0 Show(U8 *name) {
@@ -981,7 +981,7 @@ AllCPUs;
 
 
 def test_program_window(b):
-    """-o: a program that draws, without a display"""
+    """tos build: a program that draws, without a display"""
     b.write('Draw.HC', '''AutoComplete;
 U0 DrawIt(CTask *,CDC *dc) {dc->color=RED; GrRect(dc,10,20,300,100);}
 Fs->draw_it=&DrawIt;
@@ -1104,7 +1104,7 @@ class FakeX(threading.Thread):
 
 
 def test_program_x11(b):
-    """-o: a program's window: its picture, keys, the mouse, its size and its end, with a small X server"""
+    """tos build: a program's window: its picture, keys, the mouse, its size and its end, with a small X server"""
     b.write('Win.HC', """AutoComplete;
 CTask *me=Fs;
 I64 color=RED;
@@ -1901,7 +1901,7 @@ CD Chk:%d, B: Chk:%d, the CD's kernel: %d bytes at block %d
 
 
 def test_program_disks(b):
-    """-o: a program has the drives that it has in TOS: its own B:, and A: with Mount"""
+    """tos build: a program has the drives that it has in TOS: its own B:, and A: with Mount"""
     b.write('p/Disks.HC', r"""U0 Caught(U8 *st)
 {
   "%s: %c
@@ -1986,21 +1986,81 @@ At(0x90000);
 
 
 def test_no_memory(b):
-    """a limit of memory that is too low: TOS ends, and says why; else the program runs"""
-    def one(mb):
+    """a limit of memory that is too low: TOS ends, and says why, in the background too; else the program runs"""
+    def one(job):
+        cmd, mb = job
         t0 = time.time()
-        p = subprocess.run(['bash', '-c', 'ulimit -d %d; exec "$@"' % (mb * 1000), '-', TOS, '--headless', '--cpus', '3'] +
-                           b.args + ['-e', '"it runs\\n";'], capture_output=True, text=True, timeout=60, cwd=b.dir, stdin=subprocess.DEVNULL)
-        return mb, p.returncode, p.stdout, p.stderr, time.time() - t0
-    with ThreadPoolExecutor(3) as ex:
-        res = list(ex.map(one, (150, 200, 250, 280, 310, 335, 350, 500)))
-    for mb, rc, out, err, secs in res:
-        if rc:
-            why = err.strip().splitlines()[-1]
-            assert re.search('no memory|enough memory|start a thread', why) and len(err) < 3000 and secs < 15, (mb, rc, secs, err[-600:])
-        else:
-            has(out, 'it runs')
-    assert res[0][1] and not res[-1][1], res
+        p = subprocess.run(['bash', '-c', 'ulimit -d %d; exec "$@"' % (mb * 1000), '-', TOS, cmd, '--cpus', '3'] + b.args +
+                           ['-e', '"it runs\\n";'], capture_output=True, text=True, timeout=60, cwd=b.dir, env=b.env, stdin=subprocess.DEVNULL)
+        return cmd, mb, p.returncode, p.stdout, p.stderr, time.time() - t0
+    for cmd in 'run', 'start':
+        with ThreadPoolExecutor(3) as ex:
+            res = list(ex.map(one, [(cmd, mb) for mb in (150, 200, 250, 280, 310, 335, 350, 500)]))
+        for _, mb, rc, out, err, secs in res:
+            if rc:
+                why = err.strip().splitlines()
+                assert cmd == 'run' or why.pop() == 'tos: TempleOS ended before it was ready', (mb, err[-600:])
+                assert re.search('no memory|enough memory|start a thread', why[-1]) and len(err) < 3000 and secs < 15, (cmd, mb, rc, secs, err[-600:])
+            elif cmd == 'run':
+                has(out, 'it runs')
+            else:
+                b.tos('stop', out.strip())
+        assert res[0][2] and not res[-1][2], res
+    assert os.listdir(b.path('run/tos')) == [], os.listdir(b.path('run/tos'))
+
+
+def test_no_start(b):
+    """StartOS.HC throws, or takes all memory: TOS ends and says why, also to tos start, and leaves nothing"""
+    def left():
+        return os.listdir(b.path('run/tos'))
+
+    def start_os(text):
+        b.write('D/StartOS.HC', ''.join('#include "/%s.HH"\n' % n for n in (
+            'Kernel/KernelA', 'Compiler/CompilerA', 'Kernel/KernelB', 'Kernel/KernelC', 'Compiler/CompilerB')) + text)
+    shutil.copytree(os.path.join(ROOT, 'disk/lite'), b.path('D'))
+    os.remove(b.path('D/StartOS.HC.Z'))
+    drive = ['--boot', 'D', '--mount', 'D:D', '--cpus', '2']
+    start_os("throw('Mine');\n")
+    for cmd in 'run', 'start':
+        out, err = b.tos(cmd, *drive, rc=1)
+        has(out + err, 'Except:Mine')
+        has(err, 'TempleOS did not start: an exception')
+        assert left() == [], left()
+    b.tos('--emacs-socket', 'none', rc=1)       # nobody listens there
+    assert left() == [], left()
+    # tos start is broken off: the TOS it made ends once it is up.
+    p = b.popen('start', '--wait', '0.7')
+    b.only()
+    p.kill()
+    p.communicate()
+    t0 = time.time()
+    while left() and time.time() - t0 < 10:
+        time.sleep(0.05)
+    assert left() == [], left()
+    # No memory: neither for the program, nor for a thread for each who asks.
+    start_os("""I64 n=1<<24;
+while (n>=64) {
+  try while (TRUE) MAlloc(n);
+  catch {
+    Fs->catch_except=TRUE;
+    n>>=1;
+  }
+}
+""")
+    b.write('limited', '#!/bin/bash\nulimit -d 600000\nexec "%s" "$@"\n' % TOS)
+    os.chmod(b.path('limited'), 0o755)
+    limited = {'prog': b.path('limited')}
+    for cmd in 'run', 'start':
+        has(b.tos(cmd, *drive, '-e', '1;', rc=1, **limited)[1], 'did not begin: there is not enough memory')
+        assert left() == [], left()
+    b.tos('start', '--id', 'full', *drive, **limited)
+    others = [socket.socket(socket.AF_UNIX) for _ in range(3)]
+    for s in others:
+        s.connect(os.path.join(b.sockets, 'tos/full.sock'))
+    b.tos('stop', 'full')
+    for s in others:
+        s.close()
+    assert left() == [], left()
 
 
 def test_kill_file(b):
@@ -2045,10 +2105,12 @@ Sleep(60000);
 
 
 def test_stripped(b):
-    """a tos without its debug information makes the same programs; one without what -o needs says so"""
+    """a tos without its debug information makes the same programs; one without what tos build needs says so"""
     b.write('p/M.HC', 'I64 a[10];\nMemSet(a,1,80);\n"%X\\n",a[3];\n')
     for args, works in ((['-g', '--keep-file-symbols'], True), (['-g'], False), ([], False)):
         subprocess.run(['strip'] + args + ['-o', b.path('tos'), TOS], check=True)
+        if not os.path.exists(b.path('patches')):          # without them it takes those off that the shared C: has
+            os.symlink(os.path.join(ROOT, 'patches'), b.path('patches'))
         p = subprocess.run([b.path('tos'), 'build'] + b.args + ['--mount', 'p', '-o', 'm', 'p/M.HC'], cwd=b.dir, env=b.env,
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         if works:
@@ -2060,7 +2122,7 @@ def test_stripped(b):
 
 
 def test_program_hog(b):
-    """-o: Kill() ends a task that never yields, without a window too"""
+    """tos build: Kill() ends a task that never yields, without a window too"""
     b.write('p/K.HC', """I64 n=0;
 U0 Hog(I64) {while (TRUE) n++;}
 U0 Main()
@@ -2195,6 +2257,8 @@ def test_jobs(b):
 
 def test_window(b):
     """--show, --hide and --window, on SDL's display without a screen"""
+    out, err = b.tos('-e', '"up\\n";', env={'DISPLAY': '', 'WAYLAND_DISPLAY': ''})
+    assert out == 'up\n' and 'window' not in err, (out, err)
     b.tos('start', '--id', 'w')
     has(b.tos('send', 'w', '--show', rc=1)[1], 'no window')
     sdl = {'SDL_VIDEODRIVER': 'dummy'}

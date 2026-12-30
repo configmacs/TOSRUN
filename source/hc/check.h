@@ -32,7 +32,7 @@ extern const LintRule lint_rules[];
 extern const int lint_nrules;
 const LintRule *lint_rule(int num);
 
-typedef struct LintFinding { LintPos at; const LintRule *rule; I64 order; char *msg; } LintFinding;
+typedef struct LintFinding { LintPos at; const LintRule *rule; I64 order; char *msg; } LintFinding;       /* msg NULL: it was taken back */
 extern LintFinding *lint_finds;
 extern I64 lint_nfinds;
 
@@ -140,6 +140,7 @@ Bool lint_starts_exp(CCmpCtrl *cc);
 Bool lint_is_cast(CCmpCtrl *cc);
 CHashClass *lint_type(CCmpCtrl *cc);
 void lint_name_unknown(CCmpCtrl *cc);
+Bool lint_is_text(CCmpCtrl *cc);
 void lint_no_member(CCmpCtrl *cc, CHashClass *c);
 void lint_no_value(struct Node *n, int rule, LintPos at);
 void lint_too_many(CHashFun *f);
@@ -156,10 +157,13 @@ Bool lint_return(struct Prs *p);
 void lint_goto(struct Prs *p, struct GotoLbl *g);
 void lint_asm_goto(struct Prs *p, const U8 *name, LintPos at);
 void lint_no_label(LintPos at, const U8 *name, const char *fmt);
+void lint_no_ins(LintPos at, const U8 *name);
+void lint_asm_name(const U8 *name);
 Bool lint_same_label(CCmpCtrl *cc, void *entry);
 void lint_asm_later(CHashExport *e, LintPos at);
 I64 lint_asm_base(void);
-void lint_asm_block(void);
+void lint_asm_block(Bool in_braces);
+Bool lint_asm_exact(void);
 void lint_asm(struct Prs *p, void (*line)(struct Prs *p));
 void lint_label(struct GotoLbl *g, LintPos at);
 void lint_labels(struct Prs *p, Bool (*asm_uses)(struct Prs *p, const U8 *name));

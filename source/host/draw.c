@@ -613,7 +613,7 @@ static void bspline(DC *dc, int order, const CD3I32 *p, I64 cnt, Bool closed) {
   free(c);
 }
 
-/* The points moved, or mirrored: p itself, or new ones. */
+/* The points moved, or mirrored. */
 static CD3I32 *points_through(const DC *dc, CD3I32 *p, I64 cnt, void (*fn)(const DC *dc, I64 *, I64 *, I64 *)) {
   CD3I32 *res = host_need(malloc((cnt + 1) * sizeof *res));
   for (I64 i = 0; i < cnt; i++) {

@@ -1085,7 +1085,7 @@ static Node *prs_typecast(Prs *p, Node *n) {
   if (Lex(cc) != TK_IDENT && !lint_on) LexExcept(cc, (U8 *)"Invalid class at ");
   CHashClass *tmpc = cc->token == TK_IDENT ? (CHashClass *)cc->hash_entry : NULL;
   if (lint_on && (!tmpc || !(tmpc->type & (HTT_CLASS | HTT_INTERNAL_TYPE)))) {
-    if (is_any(n->cls)) {
+    if (is_any(n->cls) && !lint_is_cast(cc)) {
       any_args(p);
       return lint_unknown_node(p);
     }
@@ -1278,6 +1278,7 @@ static Node *export_node(Prs *p, CHashExport *ex) {
     u->hash = ex;
     u->next = cc->asm_undef_hash;
     cc->asm_undef_hash = u;
+    if (lint_on) lint_asm_name(ex->str);
     cc->flags |= ex->type & HTF_LOCAL ? CCF_UNRESOLVED | CCF_LOCAL : CCF_UNRESOLVED;
     if (lint_on) return num_node(p, 0, ht_types[RT_PTR]);         /* asm.c, LintOp */
     Node *n = node_new(p, N_DEREF);
@@ -1533,8 +1534,11 @@ static Node *prs_primary(Prs *p, Bool *_plain) {
       CHash *h = (CHash *)cc->hash_entry;
       if (!h) {
         if (lint_on && !(cc->flags & CCF_ASM_EXPRESSIONS)) {
-          lint_name_unknown(cc);
-          if (Lex(cc) == TK_STR) return prs_primary(p, _plain);         /* NAME "abc" */
+          do {
+            lint_name_unknown(cc);
+            Lex(cc);
+          } while (lint_is_text(cc));
+          if (cc->token == TK_STR) return prs_primary(p, _plain);       /* NAME "abc" */
           return lint_unknown_node(p);
         }
         if (!(cc->flags & CCF_ASM_EXPRESSIONS)) LexExcept(cc, (U8 *)"Invalid lval at ");
