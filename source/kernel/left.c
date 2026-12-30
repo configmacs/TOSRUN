@@ -3,13 +3,13 @@
  * A program can give the system functions of its own: a wall paper, a key
  * device, an interrupt's handler, a job for another CPU.  When its task
  * ends TempleOS frees the memory that they are in, and goes on calling
- * them: that works until somebody else gets the memory.  TOSRUN keeps the
+ * them: that works until somebody else gets the memory.  TOS keeps the
  * memory of a task that has ended for as long as something of the system
  * leads into it: so these go on working, however long.
  *
  * And one that throws would do so for ever, a key device's even in the
  * report of its own exception.  So the system's own is put back for it. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 #include "../host/host.h"
@@ -108,7 +108,7 @@ static Bool any_fun_in(const Left *l, void *table, I64 n) {
   return FALSE;
 }
 
-#ifdef TOSRUN_RT                   /* a stand-alone program: ExePutS() needs this file */
+#ifdef TOS_RT                   /* a stand-alone program: ExePutS() needs this file */
 
 /* All variables: they are in one piece. */
 static Bool vars_lead_in(const Left *l) {
@@ -118,7 +118,7 @@ static Bool vars_lead_in(const Left *l) {
 
 #else
 
-extern U8 *tosrun_idt[256];
+extern U8 *tos_idt[256];
 
 /* What the class has at p: its members that are pointers, or as large as one. */
 static Bool class_leads_in(const Left *l, const U8 *p, const CHashClass *c, int depth) {
@@ -139,7 +139,7 @@ static Bool class_leads_in(const Left *l, const U8 *p, const CHashClass *c, int 
 
 /* The system's variables: C's, by name, and Adam's. */
 static Bool vars_lead_in(const Left *l) {
-  if (any_fun_in(l, keydev.fp_ctrl_alt_cbs, 26) || any_fun_in(l, tosrun_idt, 256) ||
+  if (any_fun_in(l, keydev.fp_ctrl_alt_cbs, 26) || any_fun_in(l, tos_idt, 256) ||
       any_fun_in(l, sys_extern_table, EXT_EXTS_NUM) || any_leads_in(l, cpu_structs, mp_cnt * sizeof(CCPU), 8))
     return TRUE;
   for (CHashTable *t = adam_task->hash_table; t; t = t->next)
@@ -175,7 +175,7 @@ Bool task_left_in_use(CTask *task) {
   return any_task(task_leads_in, &l) || vars_lead_in(&l);
 }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 
 /* ------------------------------------------------------------ hooks that throw, or lead nowhere */
 
@@ -219,7 +219,7 @@ static void hooks_find(void) {
 /* A program's, for the rest is C functions and Adam's. */
 static Bool of_program(void *f) { return mem_of_program((U64)f); }
 
-/* Can that be the system's own?  Functions are in TOSRUN itself or Adam's;
+/* Can that be the system's own?  Functions are in TOS itself or Adam's;
  * data is there from the start, and a new one is a block of memory. */
 static Bool of_system(const Hook *h, void *p) {
   extern char __executable_start[], end[];
@@ -261,7 +261,7 @@ void hooks_check(void) {
       h->std = f;
     else if (!of_program(f) || (h->data ? !is_block(f) : mem_is_free((U64)f))) {
       *h->at = h->std;
-      host_log("tosrun: %s led to memory that nobody has: the system's own is back", h->name);
+      host_log("tos: %s led to memory that nobody has: the system's own is back", h->name);
     }
   }
 }
@@ -291,7 +291,7 @@ void hooks_threw(I64 ch, Bool out, U64 rip) {
     next = k->next;
     if (threw_in(k->put_key, callers, rip) || threw_in(k->put_s, callers, rip)) {
       KeyDevRem(k);
-      host_log("tosrun: a KeyDevAdd() function threw: it is no key device any more");
+      host_log("tos: a KeyDevAdd() function threw: it is no key device any more");
     }
   }
   for (int i = 0; i < HK_NUM; i++) {
@@ -299,8 +299,8 @@ void hooks_threw(I64 ch, Bool out, U64 rip) {
     if (!h->at || *h->at == h->std) continue;
     if (h->data ? Fs == sys_winmgr_task : threw_in(*h->at, callers, rip)) {
       *h->at = h->std;
-      host_log(h->data ? "tosrun: the window manager threw: %s is the system's own again"
-                       : "tosrun: %s threw: the system's own is back", h->name);
+      host_log(h->data ? "tos: the window manager threw: %s is the system's own again"
+                       : "tos: %s threw: the system's own is back", h->name);
     }
   }
 }

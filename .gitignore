@@ -1,3 +1,4 @@
 /build/
-/tosrun
+/tos
+/tmp/
 __pycache__/

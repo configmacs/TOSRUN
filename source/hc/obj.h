@@ -1,18 +1,18 @@
-/* obj.h --- what the compiler makes, kept so that tosrun -o can link it.
+/* obj.h --- what the compiler makes, kept so that tos -o can link it.
  *
  * With obj_on, everything the compiler puts in memory is noted as an
  * object: functions, statements, strings, variables, asm blocks and the
  * thunks to C functions, with the bytes it starts with and each place in
  * them that holds an address.  source/host/link.c takes from these, and
- * from TOSRUN's own C code, what a program needs. */
-#ifndef TOSRUN_OBJ_H
-#define TOSRUN_OBJ_H
-#include "../tosrun.h"
+ * from TOS's own C code, what a program needs. */
+#ifndef TOS_OBJ_H
+#define TOS_OBJ_H
+#include "../tos.h"
 
 enum {                             /* how a field holds an address */
   RF_ABS32, RF_ABS64, RF_REL32,    /* itself, or its distance from the field's end */
   RF_TASK, RF_CPU,                 /* the 32-bit offsets of Fs and Gs from the thread pointer */
-  RF_IRQ, RF_IRQ_RET               /* a thunk's: of irq_missed; and tosrun_irq_ret, if the program has it */
+  RF_IRQ, RF_IRQ_RET               /* a thunk's: of irq_missed; and tos_irq_ret, if the program has it */
 };
 enum { OB_CODE, OB_STR, OB_DATA, OB_THUNK, OB_ASM, OB_FUN_SLOT, OB_VAR_SLOT, OB_DFT };
 
@@ -21,7 +21,7 @@ typedef struct ObjRef {
   U32 pos;                         /* where in the object */
   U8 kind;                         /* RF_ */
   U8 mem;                          /* the field is the address of a memory operand */
-  Obj *obj;                        /* what it refers to; NULL: not an object, but TOSRUN's */
+  Obj *obj;                        /* what it refers to; NULL: not an object, but TOS's */
   I64 base, add;                   /* the address: that of the thing itself, and what is added */
 } ObjRef;
 
@@ -58,12 +58,12 @@ typedef struct ObjInit {
   I64 line;
   Bool program;                    /* part of the program, not of TempleOS */
   Bool nested;                     /* not from a file: a statement ran it (RegExe(), ExePutS()); or not Adam's */
-  Bool done;                       /* it has run in this TOSRUN */
+  Bool done;                       /* it has run in this TOS */
   Bool now;                        /* ... for obj_ready(): the program runs it too */
   U8 again;                        /* ... and is to run in the program too: AGAIN_ */
 } ObjInit;
 
-#ifdef TOSRUN_RT                   /* a program that has the compiler does not link others */
+#ifdef TOS_RT                      /* a program that has the compiler does not link others */
 #define obj_on FALSE
 #define obj_exe 0
 static Bool obj_live __attribute__((unused));
@@ -87,8 +87,8 @@ extern I64 obj_inits_num;
 Obj *obj_new(I64 kind, void *addr, I64 size, const void *bytes);
 Obj *obj_at(I64 addr);             /* the object that starts there now, or the asm block around it */
 Obj *obj_around(I64 addr);         /* the object it is in */
-#ifndef TOSRUN_RT
-Bool obj_is_address(I64 v);        /* is v in TempleOS's memory, or in TOSRUN itself? */
+#ifndef TOS_RT
+Bool obj_is_address(I64 v);        /* is v in TempleOS's memory, or in TOS itself? */
 #endif
 extern __thread I64 obj_depth;     /* that many statements run */
 ObjRef *obj_ref(Obj *o, I64 pos, I64 kind, Bool mem, I64 base, I64 add);

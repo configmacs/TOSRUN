@@ -1,9 +1,9 @@
 /* crash.c --- report a host fault: where, and the call chain.
  *
- * A fault that TOSRUN does not handle ends the program; before it does,
+ * A fault that TOS does not handle ends the program; before it does,
  * this prints the faulting address, the TempleOS functions on the RBP
  * chain (named through FunSegFind) and a host backtrace.  The host binary
- * is not position independent, so `addr2line -e tosrun ADDR` names any
+ * is not position independent, so `addr2line -e tos ADDR` names any
  * C address printed here.
  */
 #include "gregs.h"
@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include <sys/uio.h>
 
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 static void say(const char *s) { (void)!write(2, s, strlen(s)); }
@@ -140,7 +140,7 @@ static void on_fault(int sig, siginfo_t *si, void *uc_) {
   }
   if (busy > 1) _exit(128 + sig);
   char buf[256];
-  snprintf(buf, sizeof buf, "\ntosrun: %s at rip=%#lx, address %p, rsp=%#lx\n", strsignal(sig), (unsigned long)rip,
+  snprintf(buf, sizeof buf, "\ntos: %s at rip=%#lx, address %p, rsp=%#lx\n", strsignal(sig), (unsigned long)rip,
            si->si_addr, (unsigned long)rsp);
   if (busy++) {                                /* while it told of another */
     say(buf);
@@ -193,7 +193,7 @@ static void on_abort(int sig, siginfo_t *si, void *uc_) {
   U64 rbp = ((ucontext_t *)uc_)->uc_mcontext.gregs[G_RBP];
   CTask *t = cur_task;
   char buf[200];
-  snprintf(buf, sizeof buf, "\ntosrun: aborted, in task %p \"%s\"\nHost backtrace:\n", (void *)t,
+  snprintf(buf, sizeof buf, "\ntos: aborted, in task %p \"%s\"\nHost backtrace:\n", (void *)t,
            in_mem((U64)t, sizeof(CTask)) ? (char *)t->task_name : "?");
   say(buf);
   void *bt[48];
@@ -262,7 +262,7 @@ Bool crash_cpu_thread(I64 num, pthread_t *th) {
 void crash_dump_cpus(void) {
   static I64 lock;
   spin_lock_bit(&lock, 0);
-  say("\ntosrun: where the CPUs are\n");
+  say("\ntos: where the CPUs are\n");
   for (int i = 0; i < MP_PROCESSORS_NUM; i++) {
     if (!cpu_has_thread[i]) continue;
     dump_done = 0;
@@ -287,8 +287,8 @@ static void dump_tasks(void) {
   char buf[256];
   CTask *old_task = cur_task;
   if (!cur_task) cur_task = adam_task;     /* FunSegFind looks in Fs's hash table */
-  say("\ntosrun: the tasks\n");
-#ifndef TOSRUN_RT
+  say("\ntos: the tasks\n");
+#ifndef TOS_RT
   char jobs[1000];
   (void)!write(2, jobs, (size_t)prog_dump(jobs, sizeof jobs - 1));
 #endif

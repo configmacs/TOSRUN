@@ -1,4 +1,4 @@
-//test: Ctrl-Alt-C breaks what is long in the kernel and in the compiler, which are C in TOSRUN
+//test: Ctrl-Alt-C breaks what is long in the kernel and in the compiler, which are C in TOS
 //type: {WAIT:900}{CTRL+ALT+c}{WAIT:1500}{CTRL+ALT+c}{WAIT:1500}{CTRL+ALT+c}{WAIT:1500}{CTRL+ALT+c}
 //expect: Busy broken 1
 //expect: raw broken 1 0

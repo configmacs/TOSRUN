@@ -14,12 +14,12 @@
  * Files keep their TempleOS bytes: "Foo.HC.Z" holds TempleOS compression
  * (it is expanded when read, unless it turns out to be plain text).
  *
- * A program that tosrun -o made has the same drives.  D: is the folder that it
+ * A program that tos -o made has the same drives.  D: is the folder that it
  * is started in.  C:, and with it ~, is a folder that the program has for
  * itself among the user's data, and which it makes when it first writes
  * something there.  On both, files that are in the program itself show
  * where the host has none of the same name. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../host/host.h"
 #include <sys/stat.h>
@@ -90,7 +90,7 @@ static void fs_not_supported(void) { PrintErr((U8 *)"File System Not Supported\n
 /* A file in the program itself, by its whole name: "C:/Doc/X.DD.Z"; or a
  * folder: "D:/Src/". */
 typedef struct OwnFile { const char *name; const U8 *data; I64 size, datetime; } OwnFile;
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 extern const OwnFile rt_files[], rt_files_end[];       /* the linker's (source/host/linkdata.c) */
 #else
 #define rt_files ((const OwnFile *)NULL)
@@ -110,7 +110,7 @@ static const OwnFile *own_file(CDrv *dv, const char *h, Bool *dir) {
   return NULL;
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 static char data_dir[4096];        /* C: */
 
 /* The folder for the host file h: it may only have been in the program,
@@ -182,10 +182,10 @@ void PrintErr(const U8 *fmt, ...) {
 /* ------------------------------------------------------------ host side */
 
 /* Names that TempleOS sees: those that it could have made, since it can't
- * read files with others (it takes blanks off both ends), and not .tosrun,
- * where TOSRUN keeps the files a patch replaced. */
+ * read files with others (it takes blanks off both ends), and not .tos,
+ * where TOS keeps the files a patch replaced. */
 static Bool host_name_ok(const char *name) {
-  return FileNameChk((const U8 *)name) && *name != ' ' && name[strlen(name) - 1] != ' ' && strcmp(name, ".tosrun");
+  return FileNameChk((const U8 *)name) && *name != ' ' && name[strlen(name) - 1] != ' ' && strcmp(name, ".tos");
 }
 
 /* The same for "C:/Src/Main.HC": all of them. */
@@ -210,7 +210,7 @@ static Bool new_name_ok(const U8 *name) {
 }
 
 /* There are files and folders.  A pipe or a device in a mounted folder
- * would keep TOSRUN waiting when something reads it. */
+ * would keep TOS waiting when something reads it. */
 static Bool host_stat(const char *path, struct stat *st) {
   return !stat(path, st) && (S_ISREG(st->st_mode) || S_ISDIR(st->st_mode));
 }
@@ -367,7 +367,7 @@ static char *host_resolve2(CDrv *dv, const U8 *path, Bool *_exists) {
       }
     }
   }
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   /* The folder that the program's source was in is the one it is started
    * in, D:/, unless the host has one of that name there. */
   extern const char rt_dir[];      /* "/Src", or "" */
@@ -1230,7 +1230,7 @@ static void tree_walk(const char *path, void (*fn)(const char *path, const struc
 /* Adam's DskChk() (patched: adam_patch.c): a host folder has no
  * allocation map to check.  Every file is read, and each compressed
  * one expanded; the result is the count of files with errors.  A .Z
- * file that is plain text is fine: TOSRUN reads it as text. */
+ * file that is plain text is fine: TOS reads it as text. */
 static __thread struct {
   const char *root;
   U8 let;
@@ -1298,15 +1298,15 @@ static void b_init(I64 blks) {
   KTRY {
     ram_drv_mount('B', blks);
   } KCATCH {
-    host_log("tosrun: there is no memory for B: (%lld MB), so there is no B:", (long long)(blks >> (20 - BLK_SIZE_BITS)));
+    host_log("tos: there is no memory for B: (%lld MB), so there is no B:", (long long)(blks >> (20 - BLK_SIZE_BITS)));
   } KEND
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 /* A program that has this has drives. */
 __attribute__((used)) void rt_drives(void) {}
 
-I64 rt_b_blks;                     /* tosrun -o --b-size SIZE */
+I64 rt_b_blks;                     /* tos -o --b-size SIZE */
 RT_INIT(30, rt_drives) {
   extern const char rt_name[];
   const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
@@ -1315,7 +1315,7 @@ RT_INIT(30, rt_drives) {
   blkdev_init('C', "C:/");
   drv_set('C', data_dir);
   drv_set('D', ".");
-  for (const OwnFile *f = rt_files; f < rt_files_end; f++)       /* from another folder that TOSRUN had mounted */
+  for (const OwnFile *f = rt_files; f < rt_files_end; f++)       /* from another folder that TOS had mounted */
     if (!blkdev.let_to_drv[f->name[0] - 'A']) drv_set(f->name[0], data_dir);
   adam_task->cur_dv = blkdev.let_to_drv['C' - 'A'];
   adam_task->cur_dir = StrNew((U8 *)"/", adam_task);
@@ -1329,7 +1329,7 @@ void file_init(void) {
   b_init(opts.b_blks);
   for (I64 i = 0; i < 26; i++)
     if (opts.drives[i] && !HostDrvMount('A' + i, (U8 *)opts.drives[i]))
-      host_log("tosrun: can't mount %s as %c:", opts.drives[i], (int)('A' + i));
+      host_log("tos: can't mount %s as %c:", opts.drives[i], (int)('A' + i));
 }
 #endif
 
@@ -2482,9 +2482,9 @@ I64 FileWrite(const U8 *filename, const void *fbuf, I64 size, I64 cdt, I64 attr)
 /* ------------------------------------------------------------ DskCFile
  *
  * On a host drive a CFile reads and writes the host file directly.  Its
- * clus is only a number that TOSRUN gave it: programs write over a CFile, or
+ * clus is only a number that TOS gave it: programs write over a CFile, or
  * go on with one that they have closed, and would get at a file or a
- * connection of TOSRUN's own. */
+ * connection of TOS's own. */
 
 typedef struct OpenFile { struct OpenFile *next; CFile *f; I64 num; int fd; } OpenFile;
 static OpenFile *open_files;

@@ -3,7 +3,7 @@
  * HolyC programs may poke hardware with InU8/OutU8.  The ones that
  * matter on a PC are emulated: the PIT (0x40-0x43) and port 0x61 for
  * the PC speaker, the CMOS clock (0x70/0x71).  Other ports read 0xFF. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 #include "../host/host.h"

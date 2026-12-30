@@ -12,7 +12,7 @@
  * Raw mode output (the boot console and the debugger) goes to the
  * one-bit VGA image the host shows before the window manager runs, and is
  * echoed to the host's stdout. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../host/host.h"
 #include "../hc/hc.h"
@@ -487,7 +487,7 @@ void KbdMsInit(void) {
 
 /* ------------------------------------------------------------ host input */
 
-/* Rings: the window, Emacs, a key script and other TOSRUN commands write,
+/* Rings: the window, Emacs, a key script and other TOS commands write,
  * one at a time (host_in_lock); CPU 0 reads. */
 #define RING 4096
 static U8 kbd_ring[RING];
@@ -673,19 +673,19 @@ Bool desktop_ready(void) {
 
 /* --tee: a copy of all TempleOS text output on the host's stdout, each
  * run of it headed by the task that printed it. */
-#ifdef TOSRUN_RT
-#define tosrun_tee FALSE
+#ifdef TOS_RT
+#define tos_tee FALSE
 RT_WEAK(prog_out);              /* a program without graphics prints with a key device (rt/term.c) */
 #define prog_out(t) (prog_out ? prog_out(t) : NULL)
 #else
-Bool tosrun_tee;
+Bool tos_tee;
 #endif
-int tosrun_raw_echo = 1;        /* copy raw output to the host's stdout */
+int tos_raw_echo = 1;        /* copy raw output to the host's stdout */
 
 static void echo_char(U8 ch) {
   TextOut *o = prog_out(Fs);
-  if (!tosrun_raw_echo || tosrun_tee) return;
-#ifndef TOSRUN_RT
+  if (!tos_raw_echo || tos_tee) return;
+#ifndef TOS_RT
   if (o == &out_log) o = NULL;
 #endif
   out_raw(o ? o : &out_std, ch);
@@ -766,11 +766,11 @@ static void raw_put(I64 ch) {
     text.raw_col--;
     echo_char(CH_BACKSPACE);
   } else if (ch == '\n') {
-    I64 save = tosrun_raw_echo;
-    tosrun_raw_echo = 0;
+    I64 save = tos_raw_echo;
+    tos_raw_echo = 0;
     raw_put(CH_SPACE);
     for (i = 0; i < RAW_COLS && text.raw_col % RAW_COLS; i++) raw_put(CH_SPACE);
-    tosrun_raw_echo = save;
+    tos_raw_echo = save;
     echo_char('\n');
   } else if (Bt(char_bmp_displayable, ch & 255)) {
     const I64 at = MaxI64(text.raw_col, 0);        /* another CPU may set it now */
@@ -867,7 +867,7 @@ static void tee(const U8 *s, I64 n) {
 /* Text reaches a task's document three ways: PutS() and PutChars(),
  * through the key devices, and DocPrint() (DocPutS()) straight into it.
  * The first two are copied to stdout here; DocPutS() calls
- * TosrunDocPutS() (adam_patch.c), unless it runs inside one of them (a
+ * TosDocPutS() (adam_patch.c), unless it runs inside one of them (a
  * DolDoc command that PutS() gives a character at a time ends in
  * DocPrint()).  Inside is: one of this task's PutS()/PutChars() frames
  * that are giving text to the key devices, listed here, is in its caller
@@ -939,27 +939,27 @@ void doc_out_task_gone(CTask *task) {
 #define DOC_OUT_BEGIN I64 doc_out_slot = doc_out_begin(__builtin_frame_address(0))
 #define DOC_OUT_END doc_out_end(doc_out_slot)
 
-void TosrunDocPutS(CDoc *doc, U8 *st) {
+void TosDocPutS(CDoc *doc, U8 *st) {
   if (!st || !Fs || in_doc_out()) return;
   if (!doc) doc = Fs->put_doc;
   if (!doc || doc != Fs->put_doc) return;
-  if (tosrun_tee)
+  if (tos_tee)
     tee(st, (I64)strlen((const char *)st));
   else
     text_out(st, (I64)strlen((const char *)st));
 }
 
 /* DocInsDoc() (Type(), for one) copies a document's entries into
- * another: as text, through TosrunDocPutS(). */
-void TosrunDocInsDoc(CDoc *doc, CDoc *doc2) {
+ * another: as text, through TosDocPutS(). */
+void TosDocInsDoc(CDoc *doc, CDoc *doc2) {
   if (!doc2 || !Fs) return;
   if (!doc) doc = Fs->put_doc;
-  if (!doc || doc != Fs->put_doc || !(tosrun_tee || prog_out(Fs))) return;
+  if (!doc || doc != Fs->put_doc || !(tos_tee || prog_out(Fs))) return;
   RT_NEED_HC("DocSave");
   I64 size = 0, argv[2] = {(I64)doc2, (I64)&size};
   U8 *st = (U8 *)k_call_ext_str((U8 *)"DocSave", 2, argv);
   if (!st) return;
-  TosrunDocPutS(doc, st);  /* the text: binary data follow its zero */
+  TosDocPutS(doc, st);  /* the text: binary data follow its zero */
   Free(st);
 }
 
@@ -967,7 +967,7 @@ OWN_FRAME void PutChars(U64 ch) {
   U8 b[8];
   I64 n = 0;
   for (U64 c = ch; c && n < 8; c >>= 8) b[n++] = c & 255;
-  if (tosrun_tee)
+  if (tos_tee)
     tee(b, n);
   else if (!Bt(&Fs->display_flags, DISPLAYf_SILENT))
     text_out(b, n);
@@ -984,7 +984,7 @@ OWN_FRAME void PutS(const U8 *st) {
   const U8 *ptr;
   Bool cont = TRUE;
   if (!st) return;
-  if (tosrun_tee)
+  if (tos_tee)
     tee(st, (I64)strlen((const char *)st));
   else if (!Bt(&Fs->display_flags, DISPLAYf_SILENT))
     text_out(st, (I64)strlen((const char *)st));
@@ -1095,7 +1095,7 @@ Bool BptS(U8 *addr, CTask *task, Bool live);
 
 void kbd_irq_ret(I64 rip) { irq_ret_addr = rip; }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 static void dbg_ctrl_alt_d(void) { Dbg_hc(NULL, 0); }
 
 /* Enter the debugger: a break point where the keyboard interrupt came
@@ -1179,7 +1179,7 @@ RT_INIT(22, rt_gfx) {
   CtrlAltCBSet('X', C2HC(CtrlAltX, "i", 'v'), (U8 *)"Cmd /Kill Focused Task", NULL, TRUE);
 }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 void KeyDevInit(void) {
   scan_maps_init();
   init_keydev();

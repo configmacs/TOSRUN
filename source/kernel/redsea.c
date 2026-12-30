@@ -1,6 +1,6 @@
 /* redsea.c --- RedSea, TempleOS's file system: RAM disks, and drives that are ISO.C files.
  *
- * Most drives of TOSRUN are host folders (file.c).  A: and B: are what they are
+ * Most drives of TOS are host folders (file.c).  A: and B: are what they are
  * in TempleOS, a RedSea file system in memory, and at bd->RAM_dsk a program has
  * each byte of it.  TempleOS also has drives in files: RedSeaISO(), with
  * which ::/Misc/DoDistro.HC makes a CD of the system, copies a tree of files
@@ -20,7 +20,7 @@
  * is read or written is looked for on the disk first (blks_chk(), ram_at()), a
  * block of a directory is copied before somebody goes by it, and no walk is
  * longer than the disk. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../host/host.h"
 #include <errno.h>
@@ -39,13 +39,13 @@ enum { ENTRIES = BLK_SIZE / CDIR_SIZE, MAP_BITS = BLK_SIZE * 8 };
 
 static I64 blks_of(I64 size) { return size > 0 ? ((size - 1) >> BLK_SIZE_BITS) + 1 : 0; }
 
-/* By block device: the memory that TOSRUN got for a RAM disk.  (A program can
+/* By block device: the memory that TOS got for a RAM disk.  (A program can
  * also say where the disk is.) */
 static struct { U8 *mem; I64 size; } ram_mem[BLKDEVS_NUM];
 
 static Bool is_ram(const CBlkDev *bd) { return blkdev_slot(bd) >= 0 && bd->type == BDT_RAM; }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 /* By block device: where the ISO.C file is.  Its open file + 1, or, when it is
  * on a RAM disk, that drive, and the file's first block there. */
 static struct { int fd1; CDrv *on; I64 clus; } images[BLKDEVS_NUM];
@@ -137,7 +137,7 @@ static void write_chk(const CBlkDev *bd) {
   if (bd->flags & BDF_READ_ONLY && !(bd->flags & BDF_READ_ONLY_OVERRIDE)) throw_(CH8("BlkDev"));
 }
 
-/* Is there memory for a RAM disk?  In what TOSRUN got for one, or where programs
+/* Is there memory for a RAM disk?  In what TOS got for one, or where programs
  * have their data; one: all in one block. */
 static Bool ram_there(const U8 *at, U64 n, Bool one) {
   for (I64 i = 0; i < BLKDEVS_NUM; i++) {
@@ -177,7 +177,7 @@ Bool BlkRead(CDrv *dv, U8 *buf, I64 blk, I64 cnt) {
   if (cnt <= 0) return TRUE;
   if (!blk_dev(dv)) return FALSE;
   if (is_ram(dv->bd)) LOCKED(dv, ram_io(FALSE, dv, buf, blk, cnt));
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   else {
     blks_chk(dv, blk, cnt);
     image_read(dv->bd, buf, blk, cnt);
@@ -190,7 +190,7 @@ Bool BlkWrite(CDrv *dv, U8 *buf, I64 blk, I64 cnt) {
   if (cnt <= 0) return TRUE;
   if (!blk_dev(dv)) return FALSE;
   if (is_ram(dv->bd)) LOCKED(dv, ram_io(TRUE, dv, buf, blk, cnt));
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   else {
     write_chk(dv->bd);
     blks_chk(dv, blk, cnt);
@@ -896,7 +896,7 @@ void Fmt(I64 drv_let, Bool quick, Bool confirm, I64 type) {
 
 /* ------------------------------------------------------------ ISO.C files */
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 static void image_close(const CBlkDev *bd) {
   const I64 i = blkdev_slot(bd);
   if (!is_image(bd)) return;
@@ -1000,7 +1000,7 @@ static void ram_add(CDrv *dv) {
 I64 BlkDevAdd(CBlkDev *bd, I64 prt_num, Bool whole_drv, Bool make_free) {
   volatile Bool ok = TRUE;
   const Bool ram = is_ram(bd);
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   if (blkdev_slot(bd) < 0 || !(ram || bd->type == BDT_ISO_FILE_READ || bd->type == BDT_ISO_FILE_WRITE)) return 0;
 #else
   if (!ram) return 0;
@@ -1021,7 +1021,7 @@ I64 BlkDevAdd(CBlkDev *bd, I64 prt_num, Bool whole_drv, Bool make_free) {
   dv->dv_signature = DRV_SIGNATURE_VAL;
   blkdev.let_to_drv[dv->drv_let - 'A'] = dv;
   KTRY {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
     if (!ram) ok = image_init(bd, dv);
     else
 #endif

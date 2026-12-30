@@ -2,7 +2,7 @@
  *
  * It has a screen, a keyboard and a mouse (x11.c), Adam's window manager,
  * and a window for its text and its drawing, as large as the screen, like
- * the terminal TOSRUN runs a program in.  What TempleOS does for these when
+ * the terminal TOS runs a program in.  What TempleOS does for these when
  * it starts, StartOS.HC, is here; the statements that belong to Adam's
  * variables have run before (source/host/link.c, choose()). */
 #include "../kernel/kernel.h"
@@ -46,7 +46,7 @@ __attribute__((used)) void rt_gfx(void) {
   RT_NEED(kbd_irq_ret);
 }
 
-HostView rt_view;                  /* tosrun -o with --view */
+HostView rt_view;                  /* tos -o with --view */
 
 RT_INIT(15, rt_gfx) {
   if (rt_view.w) view_set(rt_view.x, rt_view.y, rt_view.w, rt_view.h);
@@ -55,7 +55,7 @@ RT_INIT(15, rt_gfx) {
   MsInit();
   MsHardDrvrInstall(0);
   rt_timer();
-  tosrun_at_exit(rt_flush_last);
+  tos_at_exit(rt_flush_last);
 }
 
 /* What the program's own window shows is on stdout too. */

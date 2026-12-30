@@ -2,7 +2,7 @@
 //rc: 0
 //expect: right: 56 of 56
 //expect: short: 4 of 4
-//TempleOS has every F64 in memory.  TOSRUN has the busiest ones of a function
+//TempleOS has every F64 in memory.  TOS has the busiest ones of a function
 //in XMM8 to XMM15, which no function keeps for its caller.
 I64 all=0,right=0,sizes=0,shorter=0;
 U0 T(F64 val,F64 want,U8 *st)

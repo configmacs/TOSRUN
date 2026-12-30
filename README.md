@@ -1,18 +1,18 @@
-# TOSRUN
+# TOS
 
-**TempleOS as a program for 64-bit Linux.** TOSRUN shows the TempleOS desktop in a window, runs HolyC files from the command line, and makes HolyC programs into executables that run without TOSRUN.
+**TempleOS as a program for 64-bit Linux.** TOS shows the TempleOS desktop in a window, runs HolyC files from the command line, and makes HolyC programs into executables that run without TOS.
 
-TempleOS is the operating system that Terry A. Davis wrote, with its own language, HolyC. TOSRUN isn't an emulator or a virtual machine: TempleOS's kernel and its HolyC compiler are rewritten in C as a Linux program. Its windows, documents, graphics, demos, games and apps are TempleOS's own HolyC code, compiled at each start.
+TempleOS is the operating system that Terry A. Davis wrote, with its own language, HolyC. TOS isn't an emulator or a virtual machine: TempleOS's kernel and its HolyC compiler are rewritten in C as a Linux program. Its windows, documents, graphics, demos, games and apps are TempleOS's own HolyC code, compiled at each start.
 
 - **The whole system:** TempleOS 5.03 with its demos, games and apps.
 - **HolyC on the command line:** run a file, a line of code, or standard input.
-- **Standalone programs:** `tosrun -o` makes a static ELF file. "Hello" has about 100 KB.
+- **Standalone programs:** `tos -o` makes a static ELF file. "Hello" has about 100 KB.
 - **A fast compiler:** it compiles 1.25 million lines per second, 4.2 times as many as TempleOS's own. Its code is 1.48 times as fast in the mean of [21 programs](#speed-of-the-code).
 - **An exact one:** 71,957 of 72,000 random programs give the same results as with TempleOS's compiler. The other 43 are [accounted for](#random-programs).
 - **TempleOS's compiler, too:** `Cmp()` builds TempleOS's compiler and kernel [as TempleOS does](#files), byte for byte but for the time in the kernel.
 - **Your files:** Linux folders are drives, beside RAM disks and TempleOS's `.ISO.C` files.
 - **All CPUs:** each TempleOS CPU is a thread.
-- **For scripts:** run without a window, type keys, take screenshots, and control a TOSRUN in the background.
+- **For scripts:** run without a window, type keys, take screenshots, and control a TOS in the background.
 
 ## Contents
 
@@ -26,7 +26,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 - [Known limits](#known-limits)
 - [Tests](#tests)
 - [Development](#development)
-- [The HolyC compilers of TOSRUN and TempleOS](#the-holyc-compilers-of-tosrun-and-templeos)
+- [The HolyC compilers of TOS and TempleOS](#the-holyc-compilers-of-tos-and-templeos)
 
 ## Quick start
 
@@ -34,11 +34,11 @@ In the folder of this repository:
 
 ```sh
 ./build.sh
-./tosrun                          # the TempleOS desktop
-./tosrun -e '"Hello, world!\n";'  # HolyC from the command line
+./tos                          # the TempleOS desktop
+./tos -e '"Hello, world!\n";'  # HolyC from the command line
 ```
 
-The first start installs TempleOS in your home folder, under `~/.local/share/tosrun`.
+The first start installs TempleOS in your home folder, under `~/.local/share/tos`.
 
 ## Build
 
@@ -48,29 +48,29 @@ You need a 64-bit x86 Linux, gcc, and the development files of SDL2, libpng and 
 sudo apt install build-essential libsdl2-dev libpng-dev zlib1g-dev
 ```
 
-Then `./build.sh` makes `./tosrun`. Sound needs PulseAudio or ALSA when TOSRUN runs.
+Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 
-- Keep `disk/` and `patches/` beside `tosrun`. For a whole system, put them in `/usr/share/tosrun`, with `tosrun` in `/usr/bin`; `/usr` can be another folder, such as `/usr/local`. TOSRUN never writes there.
-- A `tosrun` that was built elsewhere needs a glibc at least as new as the one it was built with. For an older system, build it there.
+- Keep `disk/` and `patches/` beside `tos`. For a whole system, put them in `/usr/share/tos`, with `tos` in `/usr/bin`; `/usr` can be another folder, such as `/usr/local`. TOS never writes there.
+- A `tos` that was built elsewhere needs a glibc at least as new as the one it was built with. For an older system, build it there.
 - The folder can be on an NTFS disk, if it is mounted so that programs may run from it (no `noexec`).
 
 ## Usage
 
 ```text
-./tosrun                   the TempleOS desktop
-./tosrun FILE.HC           run a HolyC file
-./tosrun -e '"Hello\n";'   run HolyC code
-./tosrun -o prog FILE.HC   make an executable
-./tosrun --help            everything else
+./tos                   the TempleOS desktop
+./tos FILE.HC           run a HolyC file
+./tos -e '"Hello\n";'   run HolyC code
+./tos -o prog FILE.HC   make an executable
+./tos --help            everything else
 ```
 
-- **Where TempleOS goes.** The first start installs it as drive C:, in `~/.local/share/tosrun/C`, or in `$XDG_DATA_HOME/tosrun/C` if that is set to an absolute path. `--root DIR` puts it in DIR instead, and so does the variable `TOSRUN_ROOT`. DIR must exist.
-- **Exit status.** With files or `-e`, TOSRUN ends when the programs do, with status 1 after an exception. Their text goes to standard output, too.
-- **Without a display** (neither `DISPLAY` nor `WAYLAND_DISPLAY` is set) TOSRUN runs without a window, as with `--headless`, and doesn't say so.
-- **In the background.** `--background` prints an ID, `--to ID` sends programs, keys and other steps to that TOSRUN, `--list` shows all of them, and `--close ID` ends one. The log is cut when it is larger than 1 MB.
+- **Where TempleOS goes.** The first start installs it as drive C:, in `~/.local/share/tos/C`, or in `$XDG_DATA_HOME/tos/C` if that is set to an absolute path. `--root DIR` puts it in DIR instead, and so does the variable `TOS_ROOT`. DIR must exist.
+- **Exit status.** With files or `-e`, TOS ends when the programs do, with status 1 after an exception. Their text goes to standard output, too.
+- **Without a display** (neither `DISPLAY` nor `WAYLAND_DISPLAY` is set) TOS runs without a window, as with `--headless`, and doesn't say so.
+- **In the background.** `--background` prints an ID, `--to ID` sends programs, keys and other steps to that TOS, `--list` shows all of them, and `--close ID` ends one. The log is cut when it is larger than 1 MB.
 - **Scripted.** `--type` types keys, `--wait` waits, `--shot FILE` writes a PNG of the screen, and `--screen` prints the text on it.
-- **In Emacs.** `lisp/tosrun-screen.el` shows the TempleOS screen in a buffer.
-- **Programs made with `-o`** keep their files in `~/.local/share/NAME`, their C:, so they can't have the name `tosrun`.
+- **In Emacs.** `lisp/tos-run.el` shows the TempleOS screen in a buffer.
+- **Programs made with `-o`** keep their files in `~/.local/share/NAME`, their C:, so they can't have the name `tos`.
 - **TempleOS's own compiler.** `Cmp()` runs it, from its source on the drive. `Cmp("::/Compiler/Compiler");` builds that compiler. `Load()` loads such `.BIN` files, and `::/Misc/DoDistro.HC` makes a CD that starts. See [Files](#files).
 
 ## Drives
@@ -79,13 +79,13 @@ Then `./build.sh` makes `./tosrun`. Sound needs PulseAudio or ALSA when TOSRUN r
 |----------|------------------------------------------------------------------------|
 | A:       | a RAM disk; it is there once `Mount` has made it                       |
 | B:       | a RAM disk; it is always there, and empty at each start                |
-| C:       | the installed TempleOS, from which TOSRUN boots: a Linux folder        |
+| C:       | the installed TempleOS, from which TOS boots: a Linux folder           |
 | D: to L: | your own Linux folders: `--mount DIR`, or `--mount E:DIR`              |
 | M: to S: | drives in a file, `.ISO.C`: `MountFile` reads one, `RedSeaISO` makes one |
 
 - A: and B: are disks as in TempleOS, with its file system, RedSea, block for block: `Fmt`, `DskChk`, `BlkRead` and `BlkWrite` work, and `Let2BlkDev('B')->RAM_dsk` points to the first byte.
-- B: has 64 MB. `--b-size 2G` makes it larger. Linux gives memory only for what is written there, but a disk can't be larger than the memory that is free: `Mount` then throws 'OutMem', and TOSRUN starts without B: and says so.
-- Each TOSRUN has its own A: and B:, and both are gone when it ends, and after `Reboot`. To keep something, copy it to C:, or save the whole disk:
+- B: has 64 MB. `--b-size 2G` makes it larger. Linux gives memory only for what is written there, but a disk can't be larger than the memory that is free: `Mount` then throws 'OutMem', and TOS starts without B: and says so.
+- Each TOS has its own A: and B:, and both are gone when it ends, and after `Reboot`. To keep something, copy it to C:, or save the whole disk:
 
   ```c
   CBlkDev *bd=Let2BlkDev('A');
@@ -110,19 +110,19 @@ Then `./build.sh` makes `./tosrun`. Sound needs PulseAudio or ALSA when TOSRUN r
 
 | Command                            | There is no C: yet            | There is a C:                |
 |------------------------------------|-------------------------------|------------------------------|
-| `tosrun`                           | installs the full one, boots  | boots                        |
-| `tosrun --full`                    | installs the full one, boots  | error                        |
-| `tosrun --light`                   | installs the light one, boots | error                        |
-| `tosrun --factory-reset`           | installs the full one         | replaces it with a full one  |
-| `tosrun --factory-reset --light`   | installs the light one        | replaces it with a light one |
-| `tosrun --install DIR` (`--light`) | installs in DIR, makes no C:  | installs in DIR, C: stays    |
+| `tos`                              | installs the full one, boots  | boots                        |
+| `tos --full`                       | installs the full one, boots  | error                        |
+| `tos --light`                      | installs the light one, boots | error                        |
+| `tos --factory-reset`              | installs the full one         | replaces it with a full one  |
+| `tos --factory-reset --light`      | installs the light one        | replaces it with a light one |
+| `tos --install DIR` (`--light`)    | installs in DIR, makes no C:  | installs in DIR, C: stays    |
 
 - `--factory-reset` keeps the old C: beside the new one, as `C.old-DATE`. Nothing is carried over from it, not even Home. It is also the only way from the light one to the full one.
-- `--install DIR` is for other drives. It writes nothing if there are other files where TempleOS's go. `tosrun --mount DIR --boot D` boots such a drive, or one of your own, and makes no C:; one that is there is mounted, too.
+- `--install DIR` is for other drives. It writes nothing if there are other files where TempleOS's go. `tos --mount DIR --boot D` boots such a drive, or one of your own, and makes no C:; one that is there is mounted, too.
 
 ## Patches
 
-TOSRUN corrects some bugs in TempleOS itself. The files in `disk/` stay as TempleOS has them; the patches are put on the installed drive, or into the compiler and kernel.
+TOS corrects some bugs in TempleOS itself. The files in `disk/` stay as TempleOS has them; the patches are put on the installed drive, or into the compiler and kernel.
 
 | Patch              | What it corrects                                                        |
 |--------------------|-------------------------------------------------------------------------|
@@ -147,7 +147,7 @@ TOSRUN corrects some bugs in TempleOS itself. The files in `disk/` stay as Templ
 
 ## Compatibility
 
-TOSRUN aims to behave as TempleOS does, odd behaviour included. How the two compilers differ is described under [Where the results differ](#where-the-results-differ).
+TOS aims to behave as TempleOS does, odd behaviour included. How the two compilers differ is described under [Where the results differ](#where-the-results-differ).
 
 ### Kept from TempleOS
 
@@ -171,13 +171,13 @@ These look like bugs, but TempleOS does the same:
 
 ## Known limits
 
-In TOSRUN:
+In TOS:
 
 - The automated tests run without a screen. The window, keyboard, mouse and sound on a real desktop are not covered by them.
 - When memory runs out inside a C function, or a task is killed there, a few small blocks can stay allocated until the task ends.
-- `PassTrace()` and the options `OPTf_NO_BUILTIN_CONST` and `OPTf_USE_IMM64` have no effect. They are about passes of TempleOS's compiler that TOSRUN's doesn't have. In `Cmp()` they work, and `Trace()` and `Echo()` work everywhere.
+- `PassTrace()` and the options `OPTf_NO_BUILTIN_CONST` and `OPTf_USE_IMM64` have no effect. They are about passes of TempleOS's compiler that TOS's doesn't have. In `Cmp()` they work, and `Trace()` and `Echo()` work everywhere.
 - An assignment to a calculated value, such as `a*b+=c`, is an error ("Invalid lval"). See [Statements and declarations](#statements-and-declarations).
-- TOSRUNs that run at the same time share C:. At its start each reads all text files there, and TempleOS's `ACInit` doesn't check that a file it has listed still exists. If another TOSRUN deletes it in that moment, the start stops with a page fault in `ACSingleFileAdd`. With G in the debugger it goes on.
+- Several TOS that run at the same time share C:. At its start each reads all text files there, and TempleOS's `ACInit` doesn't check that a file it has listed still exists. If another TOS deletes it in that moment, the start stops with a page fault in `ACSingleFileAdd`. With G in the debugger it goes on.
 
 In programs made with `-o`:
 
@@ -198,18 +198,18 @@ The tests need Python 3.
 | `python3 tests/nomem.py -j 8`       | each memory allocation fails once: 42 operations              |
 | `python3 tests/aot.py`              | TempleOS's compiler builds TempleOS: is each byte right?      |
 | `python3 tests/chaos.py 9660`       | random calls of functions with nonsense                       |
-| `python3 tests/fuzz/fuzz.py 2000 60`| random programs: TOSRUN's compiler against TempleOS's         |
+| `python3 tests/fuzz/fuzz.py 2000 60`| random programs: TOS's compiler against TempleOS's            |
 | `python3 tests/fuzz/fuzz.py -k`     | kernel functions against TempleOS's                           |
 
 All of them passed on 29 December 2026. Each says at its head how to use it.
 
 - **Drives.** The tests put their drives in `$TMPDIR` or `/tmp`, the last three in `build/`, and leave your C: alone. They need 300 MB. If they can't install TempleOS, `/tmp` is full: set `TMPDIR` to a folder with more room.
 - **Time.** `run.py` and `cli.py` side by side take 40 s, `ossuite.py` 45 s, `nomem.py` 90 s, `demos.py` 1 to 2 minutes, `chaos.py` 35 s and `aot.py` 3 s. Run `demos.py` alone: beside others its programs run out of time.
-- **Memory.** With little free memory, tests fail for no fault of TOSRUN. Use a smaller `-j`.
+- **Memory.** With little free memory, tests fail for no fault of TOS. Use a smaller `-j`.
 - **One test:** `tests/run.py -v tests/X.HC`, or `tests/cli.py -v NAME`. The head of `tests/run.py` explains the `//` lines at the start of a test.
-- **TempleOS itself.** `tests/qemu.py FILE.HC` runs a program there, in QEMU. It needs a disk image with TempleOS, whose name you give with `-i` or in the variable `TEMPLEOS_IMG`. With `-i`, `tests/aot.py` compares with that TempleOS, and starts the CD that `DoDistro` made in TOSRUN.
+- **TempleOS itself.** `tests/qemu.py FILE.HC` runs a program there, in QEMU. It needs a disk image with TempleOS, whose name you give with `-i` or in the variable `TEMPLEOS_IMG`. With `-i`, `tests/aot.py` compares with that TempleOS, and starts the CD that `DoDistro` made in TOS.
 
-`fuzz.py -k` shows known differences: Math 2 (NaNs), UnAsm 6 (TOSRUN knows SSE2: the MOVD, ANDPS and UCOMISD that TempleOS does not), and Scan 59616 (TOSRUN's `Str2ColorU32` leaves its text as it is). `fuzz.py -g 1` to `-g 5` make programs of other kinds. About 1 of 1,700 differs, for one of the [known reasons](#faults-of-templeos-that-tosrun-corrects); `fuzz.py -r` makes it short.
+`fuzz.py -k` shows known differences: Math 2 (NaNs), UnAsm 6 (TOS knows SSE2: the MOVD, ANDPS and UCOMISD that TempleOS does not), and Scan 59616 (TOS's `Str2ColorU32` leaves its text as it is). `fuzz.py -g 1` to `-g 5` make programs of other kinds. About 1 of 1,700 differs, for one of the [known reasons](#faults-of-templeos-that-tos-corrects); `fuzz.py -r` makes it short.
 
 ## Development
 
@@ -219,8 +219,8 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 |----------------------------|------------------------------------------------------------------|
 | `source/hc`                | the HolyC compiler                                               |
 | `source/kernel`            | TempleOS's kernel in C                                           |
-| `source/host`              | the Linux side: options, installing, window, sound, `tosrun -o`  |
-| `source/rt`                | the runtime in programs of `tosrun -o`, with a small libc        |
+| `source/host`              | the Linux side: options, installing, window, sound, `tos -o`     |
+| `source/rt`                | the runtime in programs of `tos -o`, with a small libc           |
 | `source/gen`               | made by `tools/hh2c.py` and `tools/font2c.py`; don't edit it     |
 | `disk/lite`, `disk/full`   | TempleOS's files, byte for byte; don't edit them                 |
 | `patches`                  | corrections of TempleOS's HolyC files, made with `tools/mkpatch.py` |
@@ -228,38 +228,38 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 | `lisp`                     | the TempleOS screen in Emacs                                     |
 | `tests`, `tools`           | tests, and scripts for development                               |
 
-- **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tosrun -o`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles).
+- **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tos -o`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles).
 - **Kernel:** `mem.c` (heaps, and the memory of RAM disks), `sched.c` (tasks, stacks), `irq.c` (interrupts, by signals), `except.c`, `crash.c` (faults), `kdbg.c` (debugger), `mend.c` and `left.c` (damaged tasks, and what ended ones leave), `file.c` (drives and files; most drives are Linux folders), `redsea.c` (RAM disks, drives in a file, and CDs), `compress.c`, `print.c`, `uasm.c`, `vgamem.c`, `arch.S`.
-- **Host:** `opts.c`, `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tosrun -o`), `remote.c` (`--background`, `--to`).
-- **Runtime:** most of `kernel/` and `hc/` is compiled a second time for it, with `-DTOSRUN_RT`.
+- **Host:** `opts.c`, `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tos -o`), `remote.c` (`--background`, `--to`).
+- **Runtime:** most of `kernel/` and `hc/` is compiled a second time for it, with `-DTOS_RT`.
 
-Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows, documents and graphics are TempleOS's own HolyC code, compiled at each start by TOSRUN's compiler, so a compiler bug shows in the system itself.
+Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows, documents and graphics are TempleOS's own HolyC code, compiled at each start by TOS's compiler, so a compiler bug shows in the system itself.
 
 ### Working on it
 
-- `tools/tosrunz.py FILE.Z` prints one of TempleOS's compressed sources (the character 0x1F is a blank in them).
-- If `./build.sh` doesn't end with "built ./tosrun", `./tosrun` is still the old one. A new header must be added to `HDRS` in `build.sh`.
-- To run a program by hand without touching your C:, use `./tosrun --headless --quit 10 --root DIR FILE.HC`, with DIR an empty folder. Without `--root`, `-o` and `-e` start C:, too.
-- If TOSRUN hangs, `kill -QUIT PID` prints where each CPU and task is.
+- `tools/zfile.py FILE.Z` prints one of TempleOS's compressed sources (the character 0x1F is a blank in them).
+- If `./build.sh` doesn't end with "built ./tos", `./tos` is still the old one. A new header must be added to `HDRS` in `build.sh`.
+- To run a program by hand without touching your C:, use `./tos --headless --quit 10 --root DIR FILE.HC`, with DIR an empty folder. Without `--root`, `-o` and `-e` start C:, too.
+- If TOS hangs, `kill -QUIT PID` prints where each CPU and task is.
 - Check a suspicion before you correct it: many differences from TempleOS are its own faults. `tests/qemu.py` asks TempleOS itself, and `tests/fuzz/fuzz.py -f FILE.HC [FUNCTION]` shows what its compiler does.
 - Each correction gets a test in `tests/` that fails without it.
-- A patch is for a fault in TempleOS's files. If the fault is TOSRUN's, change TOSRUN. When a patch is removed, the next start puts the original file back.
-- After a change in the compiler, run `tests/aot.py`: TempleOS's compiler, compiled by TOSRUN's, must still make the same bytes. After a change in how code is generated, `tests/DbgStep.HC` and `tests/UAsm.HC` need new addresses.
+- A patch is for a fault in TempleOS's files. If the fault is TOS's, change TOS. When a patch is removed, the next start puts the original file back.
+- After a change in the compiler, run `tests/aot.py`: TempleOS's compiler, compiled by TOS's, must still make the same bytes. After a change in how code is generated, `tests/DbgStep.HC` and `tests/UAsm.HC` need new addresses.
 - No file may have a name that Windows keeps for itself, such as `con.c`, `aux.h` or `nul.*`: these can't be made on an NTFS disk.
 
 ### Rules of the C code
 
 - Exceptions jump out of C code. `MAlloc`, `StrNew`, `MStrPrint` and others throw 'OutMem', and a break can come at any `IRQ_POLL()`. C spin locks and semaphores stay locked then: while you hold one, allocate nothing and call nothing that throws.
-- Never free first and allocate after: `renew(&x->p, StrNew(...))` in `tosrun.h`.
-- `KTRY`/`KCATCH`/`KEND` (`tosrun.h`): locals that change inside must be volatile. They can't be used before there are tasks.
+- Never free first and allocate after: `renew(&x->p, StrNew(...))` in `tos.h`.
+- `KTRY`/`KCATCH`/`KEND` (`tos.h`): locals that change inside must be volatile. They can't be used before there are tasks.
 - Lock order: heap lock, then region lock; `stk_guards_lock`, then region lock.
 - The lock of a drive (`LOCKED()` in `redsea.c`) is another kind, `DrvLock()` of TempleOS: an exception, a break and the end of the task give it back, so there it is fine to allocate. What changes a RAM disk is in `CHANGES()`: a break waits until it is done. Loops there call `poll()`, so that a kill waits, too.
 - A program can write anything to a RAM disk and to its `CDrv` and `CBlkDev`. Check each block number where it is used, and copy a block before you go by what is in it.
 - Long C loops call `IRQ_POLL()` where an exception does no harm. C functions that call themselves start with `STK_MORE` (`kernel.h`), in the compiler with `DEEP`.
 - Reports and exceptions walk the RBP frames, so every function keeps one.
 - HolyC functions keep RBP, RSI, RDI and R10 to R15; the caller pushes the arguments, the callee takes them off. C is called through a thunk. `SysTry()` and `SysUntry()` keep R9, too: code from TempleOS's compiler counts on that.
-- `tosrun -o` takes in a C function when something refers to it. A weak reference is not enough: use `RT_NEED(name)`.
-- `x/2^n` rounds down in HolyC (a shift) and `x%2^n` is an AND; C truncates. `I64_MAX` in `source/gen/tosrun.h` is unsigned: cast it.
+- `tos -o` takes in a C function when something refers to it. A weak reference is not enough: use `RT_NEED(name)`.
+- `x/2^n` rounds down in HolyC (a shift) and `x%2^n` is an AND; C truncates. `I64_MAX` in `source/gen/tos.h` is unsigned: cast it.
 - `Free()` leaves what is in a block as it is. TempleOS's compiler reads some of what it has freed, and works because nobody has changed that yet.
 
 ### Writing HolyC tests
@@ -278,38 +278,38 @@ Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows
 ### Making a package
 
 1. Run `./build.sh`.
-2. Copy the files that are in git, and add `tosrun`.
-3. Run `strip -g --keep-file-symbols` on that copy of `tosrun`. Its debug information has the path of the build folder in it, but `-o` needs the names of the source files.
+2. Copy the files that are in git, and add `tos`.
+3. Run `strip -g --keep-file-symbols` on that copy of `tos`. Its debug information has the path of the build folder in it, but `-o` needs the names of the source files.
 4. Pack it, unpack it somewhere else, and run `tests/run.py` and `tests/cli.py` there.
 
-## The HolyC compilers of TOSRUN and TempleOS
+## The HolyC compilers of TOS and TempleOS
 
-TempleOS's compiler is written in HolyC, is part of the operating system and compiles itself. TOSRUN's is written in C, is part of a Linux program and is compiled by gcc. Both turn the same language into x86-64 machine code, one function or statement at a time, while the source is being read.
+TempleOS's compiler is written in HolyC, is part of the operating system and compiles itself. TOS's is written in C, is part of a Linux program and is compiled by gcc. Both turn the same language into x86-64 machine code, one function or statement at a time, while the source is being read.
 
-TOSRUN's compiler is partly a translation and partly new. The lexer, the assembler, the symbol tables and the messages are TempleOS's, carried over to C. The middle and the back are new: trees instead of a list of instructions for a stack machine, three short passes instead of eleven or more, SSE2 instead of the x87.
+TOS's compiler is partly a translation and partly new. The lexer, the assembler, the symbol tables and the messages are TempleOS's, carried over to C. The middle and the back are new: trees instead of a list of instructions for a stack machine, three short passes instead of eleven or more, SSE2 instead of the x87.
 
-TOSRUN also runs TempleOS's compiler itself. Its `Cmp()` is that one, compiled from the source on the drive, and makes the same files as in TempleOS, byte for byte ([Files](#files)).
+TOS also runs TempleOS's compiler itself. Its `Cmp()` is that one, compiled from the source on the drive, and makes the same files as in TempleOS, byte for byte ([Files](#files)).
 
 Measured on one computer (details under [Measurements](#measurements)):
 
 | What                    | Result                                                         |
 |-------------------------|----------------------------------------------------------------|
-| Speed of compiling      | TOSRUN is 4.2 times as fast: 1.25 against 0.30 million lines/s |
-| Size of the code        | TOSRUN's is 4 % smaller (270 functions)                        |
-| Speed of the code, F64  | TOSRUN's is 1.35 to 6.4 times as fast                          |
+| Speed of compiling      | TOS is 4.2 times as fast: 1.25 against 0.30 million lines/s    |
+| Size of the code        | TOS's is 4 % smaller (270 functions)                           |
+| Speed of the code, F64  | TOS's is 1.35 to 6.4 times as fast                             |
 | Speed of the code, I64  | 0.96 to 1.41 times as fast; divisions by constants 4.5 times   |
 | a `switch` in a loop    | 0.9 to 1.4 times the speed                                     |
-| 72,000 random programs  | all accepted by TOSRUN; 43 give other results than in TempleOS |
-| ... why these 43 differ | 39 faults of TempleOS, 4 last bits of F64s, no fault of TOSRUN |
+| 72,000 random programs  | all accepted by TOS; 43 give other results than in TempleOS    |
+| ... why these 43 differ | 39 faults of TempleOS, 4 last bits of F64s, no fault of TOS    |
 
 What matters in use:
 
-- **Output.** Both write modules (`.BIN`) and so can build TempleOS: TOSRUN with TempleOS's own compiler. Only TOSRUN's makes Linux executables.
+- **Output.** Both write modules (`.BIN`) and so can build TempleOS: TOS with TempleOS's own compiler. Only TOS's makes Linux executables.
 - **Insight.** `Trace()` and `Echo()` show the machine code and the source while a function compiles, in both. Only TempleOS's shows the intermediate code after each pass.
-- **Behaviour.** TOSRUN copies TempleOS's rules for types and for the order of evaluation, odd ones included. Where TempleOS's code loses data or faults, TOSRUN's calculates the right value: [Faults of TempleOS that TOSRUN corrects](#faults-of-templeos-that-tosrun-corrects).
+- **Behaviour.** TOS copies TempleOS's rules for types and for the order of evaluation, odd ones included. Where TempleOS's code loses data or faults, TOS's calculates the right value: [Faults of TempleOS that TOS corrects](#faults-of-templeos-that-tos-corrects).
 ### Basis of the comparison
 
-|             | TempleOS                                | TOSRUN                                 |
+|             | TempleOS                                | TOS                                    |
 |-------------|-----------------------------------------|----------------------------------------|
 | Version     | 5.03, as in `disk/lite`                 | as in this repository                  |
 | Source      | `Compiler/`: 31 `.HC` and 2 `.HH` files | `source/hc/`: 13 `.c` and 5 `.h` files |
@@ -321,21 +321,21 @@ What matters in use:
 How the facts were found:
 
 - The structure comes from reading both sources. Names of files and functions are given so that it can be looked up.
-- What a compiler makes of a piece of HolyC was tried, not inferred. TempleOS's own compiler can run as a program in TOSRUN. `tests/fuzz` uses that, and so did this comparison. The code it generates runs in the same process as TOSRUN's. `python3 tests/fuzz/fuzz.py -f FILE.HC [FUNCTION]` shows, for any file, what both compilers print and the machine code of a function.
-- TOSRUN ran with `--no-patch`, unless the text says otherwise. Its default patches change some F64 comparisons and number literals.
-- In this set-up TOSRUN's compiler compiles TempleOS's, so a fault of the first could hide in the second. As a check, TempleOS's compiler was also compiled by itself. That one makes code of the same length for 269 of its 270 functions. The other function has one `PUSH R9` and `POP R9` more, around the call of a function that a different compiler had made (see [Calls](#calls)).
+- What a compiler makes of a piece of HolyC was tried, not inferred. TempleOS's own compiler can run as a program in TOS. `tests/fuzz` uses that, and so did this comparison. The code it generates runs in the same process as TOS's. `python3 tests/fuzz/fuzz.py -f FILE.HC [FUNCTION]` shows, for any file, what both compilers print and the machine code of a function.
+- TOS ran with `--no-patch`, unless the text says otherwise. Its default patches change some F64 comparisons and number literals.
+- In this set-up TOS's compiler compiles TempleOS's, so a fault of the first could hide in the second. As a check, TempleOS's compiler was also compiled by itself. That one makes code of the same length for 269 of its 270 functions. The other function has one `PUSH R9` and `POP R9` more, around the call of a function that a different compiler had made (see [Calls](#calls)).
 - TempleOS itself was asked, too. `tests/qemu.py` runs a program there, in QEMU, and shows what it prints. The differences below and the tests that hold TempleOS's results were checked like this.
-- The times for TempleOS's compiler were measured in TOSRUN. They include the memory management of TOSRUN's kernel, not of TempleOS's.
+- The times for TempleOS's compiler were measured in TOS. They include the memory management of TOS's kernel, not of TempleOS's.
 
 The test machine has an Intel Core i5-12450H and Linux 6.12. Time was measured on its performance cores.
 
 ### At a glance
 
-|                        | TempleOS                                | TOSRUN                                         |
+|                        | TempleOS                                | TOS                                            |
 |------------------------|-----------------------------------------|------------------------------------------------|
 | Runs                   | in ring 0, in the system                | in user mode, in a Linux process               |
 | Compiles               | just in time, and modules ahead of time | just in time; modules with TempleOS's compiler |
-| Output file            | `.BIN`, for TempleOS's `Load()`         | static ELF (`tosrun -o`); `.BIN`               |
+| Output file            | `.BIN`, for TempleOS's `Load()`         | static ELF (`tos -o`); `.BIN`                  |
 | Expression parser      | state machine with two stacks           | recursive, climbs precedences                  |
 | Intermediate form      | list of `CIntermediateCode`, postfix    | trees of `Node`, in a list of `Step`           |
 | ... kinds of it        | 185                                     | 31 and 12                                      |
@@ -354,7 +354,7 @@ The test machine has an Intel Core i5-12450H and Linux 6.12. Time was measured o
 ### From source to machine code
 
 ```text
- TempleOS                                       TOSRUN
+ TempleOS                                       TOS
 
  source                                         source
    | Lex()                                        | lex.c
@@ -376,7 +376,7 @@ The test machine has an Intel Core i5-12450H and Linux 6.12. Time was measured o
 
 The same work, side by side:
 
-| Task             | TempleOS                                  |      Lines | TOSRUN                                                       |      Lines |
+| Task             | TempleOS                                  |      Lines | TOS                                                          |      Lines |
 |------------------|-------------------------------------------|-----------:|--------------------------------------------------------------|-----------:|
 | Lexer            | `Lex`, `LexLib`                           |      1,470 | `lex.c`                                                      |      1,631 |
 | Parser           | `PrsStmt`, `PrsVar`, `PrsExp`, `PrsLib`   |      3,444 | `prs_stmt.c`, `prs_exp.c`, `types.c`                         |      3,696 |
@@ -386,11 +386,11 @@ The same work, side by side:
 | Unassembler      | `UAsm`                                    |        682 | `kernel/uasm.c` (598 lines, not counted here)                |            |
 | Driver, messages | `CMain`, `CMisc`, `CInit`, `CExcept`, ... |      2,126 | `exe.c`                                                      |      1,241 |
 | For `Cmp()`      |                                           |            | `module.c`                                                   |        607 |
-| For `tosrun -o`  |                                           |            | `obj.c`                                                      |        552 |
+| For `tos -o`     |                                           |            | `obj.c`                                                      |        552 |
 | Changes to Adam  |                                           |            | `adam_patch.c`                                               |        460 |
 | **Total**        |                                           | **18,634** |                                                              | **13,767** |
 
-Headers are counted with the files they belong to. The front ends have the same size, since one is modelled on the other. The difference is in the middle and the back: 9,197 lines against 3,926. The linker for `tosrun -o` is another 1,897 lines in `source/host`.
+Headers are counted with the files they belong to. The front ends have the same size, since one is modelled on the other. The difference is in the middle and the back: 9,197 lines against 3,926. The linker for `tos -o` is another 1,897 lines in `source/host`.
 
 ### Front end
 
@@ -400,9 +400,9 @@ Headers are counted with the files they belong to. The front ends have the same 
 
 They differ in two points:
 
-- **Number literals.** TempleOS reads the digits as an integer and multiplies it by a power of ten, so the last bits can be wrong. TOSRUN's patch `float-literals`, on by default, takes the nearest F64. With `--no-patch` it gets TempleOS's bits.
+- **Number literals.** TempleOS reads the digits as an integer and multiplies it by a power of ten, so the last bits can be wrong. TOS's patch `float-literals`, on by default, takes the nearest F64. With `--no-patch` it gets TempleOS's bits.
 
-  | Literal | TempleOS         | TOSRUN with its patches |
+  | Literal | TempleOS         | TOS with its patches    |
   |---------|------------------|-------------------------|
   | 0.25    | 3FD0000000000001 | 3FD0000000000000        |
   | 3.14    | 40091EB851EB8520 | 40091EB851EB851F        |
@@ -410,7 +410,7 @@ They differ in two points:
   | 1e15    | 430C6BF52633FFF4 | 430C6BF526340000        |
   | 1e+5    | 1e, plus 5: 6    | 100000                  |
 
-- **A `#define` that leads back to itself** is an error in TOSRUN ("Endless #define"). TempleOS has no check for it.
+- **A `#define` that leads back to itself** is an error in TOS ("Endless #define"). TempleOS has no check for it.
 
 #### Statements and declarations
 
@@ -418,24 +418,24 @@ They differ in two points:
 
 In both, a constant expression is compiled and then called. That goes for array sizes, `case` values, initial values, default arguments and the operands of assembler instructions, so any function can take part in them.
 
-TOSRUN accepts a little more: `I64 (*f)(I64 x)=&Now;` as a local variable with a value is a parse error in TempleOS, and `(x)(U8)=5` an "Invalid lval". It also refuses a little: an assignment to a calculated value, such as `a*b+=c`. TempleOS takes it, calculates with the address of `b` instead of its value, and writes to what comes out. Only in `1*b+=c` is that `b`.
+TOS accepts a little more: `I64 (*f)(I64 x)=&Now;` as a local variable with a value is a parse error in TempleOS, and `(x)(U8)=5` an "Invalid lval". It also refuses a little: an assignment to a calculated value, such as `a*b+=c`. TempleOS takes it, calculates with the address of `b` instead of its value, and writes to what comes out. Only in `1*b+=c` is that `b`.
 
 #### Expressions
 
 TempleOS's `PrsExpression()` is a state machine with a stack for operands and one for operators, 255 entries each, whose ends nobody checks. An expression with 130 nested parentheses compiled here, one with 200 faulted.
 
-TOSRUN climbs precedences with recursive calls. When the stack gets short it goes on on a new one (`DEEP` in `hc.h`). 1,000 nested parentheses compiled.
+TOS climbs precedences with recursive calls. When the stack gets short it goes on on a new one (`DEEP` in `hc.h`). 1,000 nested parentheses compiled.
 
 Neither checks types. Both use TempleOS's `CHashClass`, where a pointer type is the entry of its class plus the number of stars.
 
-An operator takes the class of the operand with the higher raw type, and of the right one if both have the same. TempleOS works this out anew in several passes, not always with the same result, and programs can see the difference. TOSRUN does it once, while parsing, so its nodes have to note what TempleOS would have had at each stage (`c0`, `c1`, `r2`, `late` and `recast` in `struct Node`). This is the price of being compatible. Long comments in `prs_exp.c` explain the rules.
+An operator takes the class of the operand with the higher raw type, and of the right one if both have the same. TempleOS works this out anew in several passes, not always with the same result, and programs can see the difference. TOS does it once, while parsing, so its nodes have to note what TempleOS would have had at each stage (`c0`, `c1`, `r2`, `late` and `recast` in `struct Node`). This is the price of being compatible. Long comments in `prs_exp.c` explain the rules.
 
 ### Intermediate form
 
 This is what the two make of `s+=a[i];` in a loop, with `s`, `a` and `i` in registers. The two columns on the left are the output of `PassTrace()`, shortened.
 
 ```text
- TempleOS, after parsing    TempleOS, after pass 4         TOSRUN
+ TempleOS, after parsing    TempleOS, after pass 4         TOS
 
  RBP                        ADD_EQU RDI,[R10+RSI*8]        OPASSIGN +
  IMM_I64 -10h                                                LOCAL s
@@ -458,17 +458,17 @@ This is what the two make of `s+=a[i];` in a loop, with `s`, `a` and `i` in regi
 
 **TempleOS** writes code for a stack machine and then improves it. A variable starts out as "RBP plus offset, fetch". Each pass from `OptPass012` to `OptPass6` runs over the list with a stack (`CPrsStk`) to find out which entry makes which operand. In the end an entry holds up to three operands and the bytes of its machine code.
 
-**TOSRUN** builds a tree. Most of what `OptPass012` does happens while a node is made (`opt_const()` and `fold_int()` in `prs_exp.c`). The code generator sees a whole expression at once, so it can choose addresses, comparisons and operands in memory while it walks down.
+**TOS** builds a tree. Most of what `OptPass012` does happens while a node is made (`opt_const()` and `fold_int()` in `prs_exp.c`). The code generator sees a whole expression at once, so it can choose addresses, comparisons and operands in memory while it walks down.
 
 What follows from that:
 
 - A tree gives the operands for free. This saves most of the code of the middle passes.
-- A list has no borders between statements, so work on jumps is simple there. TOSRUN's trees end with the statement, but the steps they hang on are a list, too. One pass over it (`flow.c`) does what TempleOS does with jumps.
-- TempleOS needs a heap block of 232 bytes for each of these 17 entries. TOSRUN takes its nodes from blocks of 16 KB and more, and frees them together.
+- A list has no borders between statements, so work on jumps is simple there. TOS's trees end with the statement, but the steps they hang on are a list, too. One pass over it (`flow.c`) does what TempleOS does with jumps.
+- TempleOS needs a heap block of 232 bytes for each of these 17 entries. TOS takes its nodes from blocks of 16 KB and more, and frees them together.
 
 ### Optimisations
 
-|                                  | TempleOS                   | TOSRUN                             |
+|                                  | TempleOS                   | TOS                                |
 |----------------------------------|----------------------------|------------------------------------|
 | Constant expressions             | yes                        | yes; F64 by x87, for the same bits |
 | `x+0`, `x*1`, `x/1`              | dropped, also for F64      | the same                           |
@@ -493,9 +493,9 @@ What follows from that:
 
 Neither is an optimising compiler in today's sense. Both translate statement by statement and rely on register variables and good addressing.
 
-- Three of TempleOS's shortcuts change results. Dropping `0.0+` also drops the conversion of an integer to F64. Constants of F64s are regrouped, so that `(x+1.0e30)-1.0e30` is x. And `a&&b` as a value calls `b` even if `a` is false. TOSRUN copies only the second one.
+- Three of TempleOS's shortcuts change results. Dropping `0.0+` also drops the conversion of an integer to F64. Constants of F64s are regrouped, so that `(x+1.0e30)-1.0e30` is x. And `a&&b` as a value calls `b` even if `a` is false. TOS copies only the second one.
 - Dividing by a constant without `IDIV` goes beyond what TempleOS does. The result is the same for all numbers (`tests/DivConst.HC`); see [Speed of the code](#speed-of-the-code).
-- TOSRUN tests the condition of a loop at its start, as TempleOS does. A test at the end saves a jump in each round, but makes no difference that can be measured.
+- TOS tests the condition of a loop at its start, as TempleOS does. A test at the end saves a jump in each round, but makes no difference that can be measured.
 
 ### Registers
 
@@ -508,14 +508,14 @@ A register variable has 64 bits in HolyC, whatever its class: a `U8` in a regist
 - RSI, RDI, R10, R11, R14 and R15 are for all variables, R12 and R13 for those that aren't pointers.
 - `regs.c` even sorts with a copy of TempleOS's quicksort, since the order of variables with the same count depends on it.
 
-TOSRUN adds two rules, for variables of 64 bits. No program can tell where these are.
+TOS adds two rules, for variables of 64 bits. No program can tell where these are.
 
 - One stays in memory if its uses don't make up for saving the register. For this, a use counts 8 times as much for each loop around it (`weights()` and `REG_USE_MIN`).
 - The F64 variables with the most uses are in XMM8 to XMM15 (`f64s_give()`). No function keeps these for its caller, so they are saved around each call, and calls count against them.
 
 Values in between:
 
-| TempleOS (`OptPass6`)                           | TOSRUN (`gen.c`)                           |
+| TempleOS (`OptPass6`)                           | TOS (`gen.c`)                              |
 |-------------------------------------------------|--------------------------------------------|
 | RAX or R8 from one entry to the next            | any free one of RAX, RBX, R8, R9           |
 | R9 for one value that must wait                 | each node says how many registers it needs |
@@ -541,7 +541,7 @@ I64 Sum(I64 *a,I64 n)
 The loops differ in one instruction. The start of the function, the choice of registers and the test at the top of the loop are the same.
 
 ```text
- TOSRUN, 57 bytes                       TempleOS, 56 bytes
+ TOS, 57 bytes                          TempleOS, 56 bytes
 
  1A  CMP  RSI,R11                       CA  CMP  RSI,R11
  1D  JGE  28                            CD  JGE  DB
@@ -561,7 +561,7 @@ The loops differ in one instruction. The start of the function, the choice of re
 The body of the loop for `s+=a[i]*b[i];` with F64s:
 
 ```text
- TOSRUN, 17 bytes                       TempleOS, 14 bytes
+ TOS, 17 bytes                          TempleOS, 14 bytes
 
  MOVSD XMM0,[R10+RSI*8]                 FLD  [R10+RSI*8]
  MULSD XMM0,[R11+RSI*8]                 FMUL [R11+RSI*8]
@@ -569,17 +569,17 @@ The body of the loop for `s+=a[i]*b[i];` with F64s:
                                         FSTP [RBP-10]
 ```
 
-- The x87's code is shorter, that for SSE2 is faster. TempleOS keeps the sum in memory, so each round waits for the store of the one before. TOSRUN has it in XMM8.
+- The x87's code is shorter, that for SSE2 is faster. TempleOS keeps the sum in memory, so each round waits for the store of the one before. TOS has it in XMM8.
 - TempleOS calculates with 80 bits as long as values stay on the x87's stack, so the last bit of a result can differ.
-- TOSRUN uses the x87 where only that gives TempleOS's bits: `%`, `Sqr()`, `Sqrt()`, `Sin()`, `Cos()`, `Tan()`, `ATan()`, and constants folded while compiling. In TempleOS's own compiler, which `Cmp()` runs, it uses the x87 for everything.
+- TOS uses the x87 where only that gives TempleOS's bits: `%`, `Sqr()`, `Sqrt()`, `Sin()`, `Cos()`, `Tan()`, `ATan()`, and constants folded while compiling. In TempleOS's own compiler, which `Cmp()` runs, it uses the x87 for everything.
 - In both, an F64 is passed on the stack and returned in RAX, with 64 bits.
 
 #### Conditions
 
-`r=a>3 && b<9;` shows the largest difference in style. TempleOS makes 0 or 1 of each side and then combines them. TOSRUN jumps.
+`r=a>3 && b<9;` shows the largest difference in style. TempleOS makes 0 or 1 of each side and then combines them. TOS jumps.
 
 ```text
- TOSRUN                                 TempleOS
+ TOS                                    TempleOS
 
  08  CMP  [RBP+10],3                    34  XOR  RAX,RAX
  0D  JLE  1D                            36  CMP  R10,3
@@ -607,7 +607,7 @@ In the head of an `if` or a loop, TempleOS jumps, too.
 Both always make a table; a `switch` can span 65,535 values.
 
 ```text
- TOSRUN                                 TempleOS
+ TOS                                    TempleOS
 
  CMP  RAX,7                             CMP   RSI,7
  JAE  default                           JAE   default
@@ -616,43 +616,43 @@ Both always make a table; a `switch` can span 65,535 values.
  JMP  RAX                               JMP   RBX
 ```
 
-TempleOS's table has distances of 8 or 16 bits if these are enough, and addresses of 32 bits if not: 7 bytes for this one. TOSRUN's always has addresses of 32 bits: 28 bytes.
+TempleOS's table has distances of 8 or 16 bits if these are enough, and addresses of 32 bits if not: 7 bytes for this one. TOS's always has addresses of 32 bits: 28 bytes.
 
 #### Calls
 
 The convention is the same: arguments go on the stack from right to left, the function takes them off, a result is in RAX, and RBP, RSI, RDI and R10 to R15 survive. Code of either compiler can call that of the other.
 
-| Call of                  | TempleOS                                | TOSRUN                       |
+| Call of                  | TempleOS                                | TOS                          |
 |--------------------------|-----------------------------------------|------------------------------|
 | a function that is there | `CALL rel32`, 5 bytes                   | the same                     |
 | the function itself      | `MOV RBX,imm64`, `CALL [RBX]`, 12 bytes | `CALL rel32`, 5 bytes        |
 | one only declared so far | the same, 12 bytes                      | `CALL [disp32]`, 7 bytes     |
 | a function of the kernel | `CALL rel32`                            | `CALL rel32` to a thunk to C |
 
-- TempleOS notes for each function which registers it changes, and saves R9 around a call only if the function has R9 in this list. TOSRUN saves every register that holds a value just then.
-- A `try` calls `SysTry()` and `SysUntry()`, and TempleOS notes nothing for these: they leave R9 as it is. Since modules of `Cmp()` call TOSRUN's, those do so, too.
-- TOSRUN's kernel is C. A call of `MAlloc()` goes through a thunk, which moves the arguments from the stack to the registers of the C convention (`exe.c`).
-- `Fs` and `Gs` are thread-local variables in TOSRUN, not segment registers. In code that `Load()` loads, and in `asm`, `FS:[x]` and `GS:[x]` are changed to use these.
+- TempleOS notes for each function which registers it changes, and saves R9 around a call only if the function has R9 in this list. TOS saves every register that holds a value just then.
+- A `try` calls `SysTry()` and `SysUntry()`, and TempleOS notes nothing for these: they leave R9 as it is. Since modules of `Cmp()` call TOS's, those do so, too.
+- TOS's kernel is C. A call of `MAlloc()` goes through a thunk, which moves the arguments from the stack to the registers of the C convention (`exe.c`).
+- `Fs` and `Gs` are thread-local variables in TOS, not segment registers. In code that `Load()` loads, and in `asm`, `FS:[x]` and `GS:[x]` are changed to use these.
 
 #### Assembler and unassembler
 
 `asm.c` and `kernel/uasm.c` are translations, and both compilers read the same table of instructions, `::/Compiler/OpCodes.DD`. Differences:
 
-- TOSRUN runs in user mode, so `HLT` becomes `PAUSE`, and `CLI` and `STI` cause a trap, after which TOSRUN does what they stand for.
-- TempleOS's table has no SSE instructions. TOSRUN's unassembler also knows those that TOSRUN's compiler makes, such as `MULSD` and `UCOMISD`.
+- TOS runs in user mode, so `HLT` becomes `PAUSE`, and `CLI` and `STI` cause a trap, after which TOS does what they stand for.
+- TempleOS's table has no SSE instructions. TOS's unassembler also knows those that TOS's compiler makes, such as `MULSD` and `UCOMISD`.
 
 ### Running, loading, output files
 
 #### Just in time
 
-Both work the same way: read a statement, compile it, call it, free it. Functions and global variables stay on the code heap, in the lowest 2 GB, so that calls and addresses fit into 32 bits. TOSRUN itself is linked at 7C000000h for the same reason.
+Both work the same way: read a statement, compile it, call it, free it. Functions and global variables stay on the code heap, in the lowest 2 GB, so that calls and addresses fit into 32 bits. TOS itself is linked at 7C000000h for the same reason.
 
-- Global variables start with zeros in TOSRUN. In TempleOS they hold what was in the memory before.
-- Strings lie behind the code of their function in TempleOS and are addressed relative to RIP. In TOSRUN each has its own block and an absolute address.
+- Global variables start with zeros in TOS. In TempleOS they hold what was in the memory before.
+- Strings lie behind the code of their function in TempleOS and are addressed relative to RIP. In TOS each has its own block and an absolute address.
 
 #### Files
 
-|                  | TempleOS: `Cmp()`                            | TOSRUN: `tosrun -o`                                                |
+|                  | TempleOS: `Cmp()`                            | TOS: `tos -o`                                                      |
 |------------------|----------------------------------------------|--------------------------------------------------------------------|
 | Result           | a module, `.BIN`                             | a static ELF file                                                  |
 | Needs            | a running TempleOS                           | a Linux kernel                                                     |
@@ -663,9 +663,9 @@ Both work the same way: read a statement, compile it, call it, free it. Function
 | Top-level code   | runs when the module is loaded               | runs when the program starts                                       |
 | Limits           | 128 KB for the table of patches, not checked | no assembler or unassembler at run time                            |
 
-A program that prints "Hello" has 106,988 bytes with `tosrun -o`.
+A program that prints "Hello" has 106,988 bytes with `tos -o`.
 
-`Cmp()` is there in TOSRUN, too: it is TempleOS's compiler itself. TOSRUN's compiler reads its source, as it is on the drive, the first time a task calls `Cmp()`. It then builds itself in 0.1 seconds, as a module that `Load()` loads. `tests/aot.py` compares what comes out with what TempleOS makes of the same source:
+`Cmp()` is there in TOS, too: it is TempleOS's compiler itself. TOS's compiler reads its source, as it is on the drive, the first time a task calls `Cmp()`. It then builds itself in 0.1 seconds, as a module that `Load()` loads. `tests/aot.py` compares what comes out with what TempleOS makes of the same source:
 
 | File                             |   Bytes | Compared with TempleOS's                                                                   |
 |----------------------------------|--------:|--------------------------------------------------------------------------------------------|
@@ -678,12 +678,12 @@ The results stay the same when the `Compiler.BIN.Z` that came with TempleOS does
 
 ### Where the results differ
 
-#### Faults of TempleOS that TOSRUN corrects
+#### Faults of TempleOS that TOS corrects
 
 Each line was run with both compilers, and in TempleOS itself. Numbers with an `h` are hexadecimal.
 
 ```text
-                                                                         TOSRUN             TempleOS
+                                                                         TOS                TempleOS
   Single bits: TempleOS uses BT, BTS, BTR and BTC on 32 bits
   1  v|=0x100;                  I64 v=1234567800000000h, in a register   1234567800000100h  100h
   2  v&=~0x100;                 I64 v=1234567800000100h, in a register   1234567800000000h  0
@@ -726,7 +726,7 @@ Each line was run with both compilers, and in TempleOS itself. Numbers with an `
 
 Why line 18 fails: TempleOS drops the `ToI64()`, as `f()` is an I64 already, but removes the start mark of the call of `f()` instead of the one of `ToI64()` (`OptPass012`, at `IC_TO_I64`). After that nothing says that R9 must be saved.
 
-More of the same kind, where TOSRUN calculates the right value, too:
+More of the same kind, where TOS calculates the right value, too:
 
 - Constants: other F64 constants of 0 before an integer lose its conversion, as in line 12; `if (const&const)` can also fault where a division makes the constant; `7(U32)+x` is cut to 32 bits; `x+K(U8)` can fault if K has 32 bits or more.
 - Integers and F64s: `r=f+=i` gives the bits of an integer, as line 13 does; `i<j<x` with integers i and j is wrong, too; `k*3+(3+2.0<1.5)` loses `k*3`; the value of `f--` is as wrong as that of `f++`.
@@ -737,7 +737,7 @@ More of the same kind, where TOSRUN calculates the right value, too:
 
 The last bits of F64s differ (x87 there, SSE2 here), and so do comparisons with a NaN.
 
-#### Odd rules that TOSRUN keeps
+#### Odd rules that TOS keeps
 
 Here both compilers give the same result:
 
@@ -754,13 +754,13 @@ Here both compilers give the same result:
 
 Eleven of the project's tests hold about 1,600 such values, taken from TempleOS's compiler, among them `tests/EvalOrder.HC`, `tests/RegVars.HC` and `tests/ExpTypes.HC`.
 
-#### Deviations of TOSRUN's own
+#### Deviations of TOS's own
 
-None is known: none of the 72,000 [random programs](#random-programs) differs by a fault of TOSRUN's compiler. What differs by intent, and what is missing, is under [Different on purpose](#different-on-purpose) and [Known limits](#known-limits).
+None is known: none of the 72,000 [random programs](#random-programs) differs by a fault of TOS's compiler. What differs by intent, and what is missing, is under [Different on purpose](#different-on-purpose) and [Known limits](#known-limits).
 
 ### Messages and debugging
 
-|                            | TempleOS                         | TOSRUN                     |
+|                            | TempleOS                         | TOS                        |
 |----------------------------|----------------------------------|----------------------------|
 | Errors                     | 82 different texts               | 75 of them, word for word  |
 | Warnings                   | 23                               | all 23                     |
@@ -771,18 +771,18 @@ None is known: none of the 72,000 [random programs](#random-programs) differs by
 | Machine code, afterwards   | `Un()`, `Uf()`                   | `Un()`, `Uf()`             |
 | Source text, at compiling  | `Echo()`                         | `Echo()`                   |
 
-The seven errors that TOSRUN lacks concern modules, the inside of TempleOS's compiler, or things that only it needs. An example is "Compiler Optimization Error". They do appear when TempleOS's compiler runs in `Cmp()`.
+The seven errors that TOS lacks concern modules, the inside of TempleOS's compiler, or things that only it needs. An example is "Compiler Optimization Error". They do appear when TempleOS's compiler runs in `Cmp()`.
 
-Of the options, TOSRUN ignores only `OPTf_NO_BUILTIN_CONST` and `OPTf_USE_IMM64`.
+Of the options, TOS ignores only `OPTf_NO_BUILTIN_CONST` and `OPTf_USE_IMM64`.
 
 ### Limits of the two compilers
 
-- **Nested parentheses:** 130 worked in TempleOS's compiler and 200 faulted. 1,000 worked in TOSRUN's.
-- **A `#define` in a circle:** TempleOS doesn't notice, TOSRUN reports an error.
-- **Many or large local variables:** TOSRUN's functions touch each page of a frame of more than 4,000 bytes, so that a stack overflow is caught. TempleOS's don't.
-- **A module's table of patches:** 128 KB in TempleOS, not checked. TOSRUN's compiler has no such table, but `Cmp()` has TempleOS's.
+- **Nested parentheses:** 130 worked in TempleOS's compiler and 200 faulted. 1,000 worked in TOS's.
+- **A `#define` in a circle:** TempleOS doesn't notice, TOS reports an error.
+- **Many or large local variables:** TOS's functions touch each page of a frame of more than 4,000 bytes, so that a stack overflow is caught. TempleOS's don't.
+- **A module's table of patches:** 128 KB in TempleOS, not checked. TOS's compiler has no such table, but `Cmp()` has TempleOS's.
 
-TempleOS's compiler trusts its input and its tables, in keeping with a system without memory protection. TOSRUN's is written for a process that must go on after any mistake in a program.
+TempleOS's compiler trusts its input and its tables, in keeping with a system without memory protection. TOS's is written for a process that must go on after any mistake in a program.
 
 ### Measurements
 
@@ -790,7 +790,7 @@ TempleOS's compiler trusts its input and its tables, in keeping with a system wi
 
 Both compiled the source of TempleOS's compiler, 270 functions. Only instructions are counted, not strings, tables and constants.
 
-|                              |  TOSRUN | TempleOS | Ratio |
+|                              |  TOS    | TempleOS | Ratio |
 |------------------------------|--------:|---------:|------:|
 | All 270 functions            | 149,525 |  156,363 |  0.96 |
 | `OptPass789A`                |  10,262 |   10,797 |  0.95 |
@@ -799,13 +799,13 @@ Both compiled the source of TempleOS's compiler, 270 functions. Only instruction
 | `RunFile`, a very good case  |      30 |       45 |  0.67 |
 | `LexSkipEol`, a very bad one |      56 |       39 |  1.44 |
 
-In TOSRUN 183 functions are smaller, 13 equal and 74 larger. TOSRUN saves with operands in memory, with shorter calls, and by leaving rarely used variables in memory. TempleOS saves with `LEAVE`, with constants of one byte, and with `BT` for single bits.
+In TOS 183 functions are smaller, 13 equal and 74 larger. TOS saves with operands in memory, with shorter calls, and by leaving rarely used variables in memory. TempleOS saves with `LEAVE`, with constants of one byte, and with `BT` for single bits.
 
 #### Speed of the code
 
-Both compiled each program, and both versions ran in the same process. How fast code this small runs depends on where in memory it happens to lie. So each was measured at 9 places. The table has the median and, in parentheses, the lowest and the highest time. The factor is TempleOS's time divided by TOSRUN's: above 1, TOSRUN's code is faster. Both versions gave the same results, but for the Mandelbrot set: there 80 and 64 bits part ways, and TempleOS's did 0.3 % fewer rounds.
+Both compiled each program, and both versions ran in the same process. How fast code this small runs depends on where in memory it happens to lie. So each was measured at 9 places. The table has the median and, in parentheses, the lowest and the highest time. The factor is TempleOS's time divided by TOS's: above 1, TOS's code is faster. Both versions gave the same results, but for the Mandelbrot set: there 80 and 64 bits part ways, and TempleOS's did 0.3 % fewer rounds.
 
-| Program                         | TOSRUN, ms         | TempleOS, ms       |   Factor |
+| Program                         | TOS, ms            | TempleOS, ms       |   Factor |
 |---------------------------------|--------------------|--------------------|---------:|
 | Polynomial, F64                 | 0.15 (0.15 - 0.15) | 0.96 (0.96 - 0.96) |     6.40 |
 | Matrix product, F64             | 0.84 (0.82 - 0.94) | 3.09 (3.08 - 3.09) |     3.67 |
@@ -843,14 +843,14 @@ The source of TempleOS's compiler, 18,613 lines, was compiled but not run. The t
 
 | Compiler                         |    Time | Lines per second |
 |----------------------------------|--------:|-----------------:|
-| TOSRUN's                         | 14.9 ms |        1,250,000 |
-| TOSRUN's, `source/hc` with `-O0` | 27.1 ms |          686,000 |
-| TempleOS's, compiled by TOSRUN's | 62.1 ms |          300,000 |
+| TOS's                            | 14.9 ms |        1,250,000 |
+| TOS's, `source/hc` with `-O0`    | 27.1 ms |          686,000 |
+| TempleOS's, compiled by TOS's    | 62.1 ms |          300,000 |
 | TempleOS's, compiled by itself   | 63.9 ms |          291,000 |
 
-TOSRUN's is 4.2 times as fast. Part of this is gcc's work: with `source/hc` compiled without optimisation (`-O0`) it is still 2.3 times as fast. The rest comes from the design, such as fewer passes and no heap block for each node. How much each of these brings was not measured.
+TOS's is 4.2 times as fast. Part of this is gcc's work: with `source/hc` compiled without optimisation (`-O0`) it is still 2.3 times as fast. The rest comes from the design, such as fewer passes and no heap block for each node. How much each of these brings was not measured.
 
-TOSRUN compiles Adam at each start. A start took 119 ms.
+TOS compiles Adam at each start. A start took 119 ms.
 
 #### Random programs
 
@@ -868,8 +868,8 @@ TOSRUN compiles Adam at each start. A start took 119 ms.
 | ... the right side of 1 OR x/0 is calculated, too (line 23)        |        1 |
 | ... a product is lost behind which an F64 comparison follows       |        1 |
 | Differs in the last bits of an F64                                 |        4 |
-| Differs by a fault of TOSRUN                                       |        0 |
-| Refused by TOSRUN                                                  |        0 |
+| Differs by a fault of TOS                                          |        0 |
+| Refused by TOS                                                     |        0 |
 
 In three of the four programs with other last bits, the cause is the literal 0.25. It isn't exact in TempleOS (see [Lexer](#lexer)), so sums and products with it need more than the 53 bits of an F64, and there 80 bits give another result. The fourth has an integer of 57 bits in a sum of F64s.
 
@@ -877,6 +877,6 @@ In three of the four programs with other last bits, the cause is the literal 0.2
 
 **TempleOS's compiler** is complete in itself. It needs nothing but TempleOS, builds the whole system and itself, and shows each step of its work. Its list of codes makes work across statements easy. The price is time, and many special cases, some of them wrong.
 
-**TOSRUN's compiler** does one job: to run HolyC on Linux as TempleOS would. It does this faster and with fewer faults, in a quarter fewer lines, but as many bytes. The price is that much of its difficulty lies in copying what another compiler does by accident.
+**TOS's compiler** does one job: to run HolyC on Linux as TempleOS would. It does this faster and with fewer faults, in a quarter fewer lines, but as many bytes. The price is that much of its difficulty lies in copying what another compiler does by accident.
 
-Where only TempleOS's compiler will do, TOSRUN runs that one: `Cmp()` builds TempleOS's compiler and kernel in TOSRUN as TempleOS does, byte for byte.
+Where only TempleOS's compiler will do, TOS runs that one: `Cmp()` builds TempleOS's compiler and kernel in TOS as TempleOS does, byte for byte.

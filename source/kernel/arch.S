@@ -149,7 +149,7 @@ task_entry_tramp:
 	ud2
 	.size task_entry_tramp,.-task_entry_tramp
 
-/* C-level exception frames (KTRY) use a JmpBuf (tosrun.h):
+/* C-level exception frames (KTRY) use a JmpBuf (tos.h):
  *   0 rip, 8 rsp, 16 rbp, 24 rbx, 32 r12, 40 r13, 48 r14, 56 r15,
  *  64 rsi, 72 rdi, 80 r10, 88 r11
  * I64 except_setjmp(JmpBuf *j) */
@@ -350,14 +350,14 @@ hc_SysTry:
 /* I64 hc_get_rbp(void) etc. are generated inline by the compiler. */
 
 
-/* tosrun_irq_entry: an interrupt in TempleOS code (irq.c).  The signal
+/* tos_irq_entry: an interrupt in TempleOS code (irq.c).  The signal
  * handler left [rsp] = the interrupted RIP and [rsp+8] = its RSP, as if
- * RIP had called here.  Everything is saved, tosrun_irq() runs, and the
+ * RIP had called here.  Everything is saved, tos_irq() runs, and the
  * code goes on with nothing changed, as after IRET. */
-	.section .text.tosrun_irq_entry,"ax",@progbits
-	.globl tosrun_irq_entry
-	.type tosrun_irq_entry,@function
-tosrun_irq_entry:
+	.section .text.tos_irq_entry,"ax",@progbits
+	.globl tos_irq_entry
+	.type tos_irq_entry,@function
+tos_irq_entry:
 	push	rbp
 	mov	rbp,rsp			/* [rbp+8] = RIP, [rbp+16] = RSP */
 	pushfq
@@ -380,7 +380,7 @@ tosrun_irq_entry:
 	fninit				/* FXSAVE leaves the x87 stack as it was: */
 	fldcw	[rsp]			/* empty it for whatever runs, same control word */
 	cld
-	call	tosrun_irq
+	call	tos_irq
 	fxrstor64	[rsp]
 	mov	rax,[rbp+16]		/* RIP just below the interrupted RSP */
 	mov	rcx,[rbp+8]
@@ -404,16 +404,16 @@ tosrun_irq_entry:
 	pop	rbp
 	mov	rsp,[rsp+8]
 	jmp	qword ptr [rsp-8]
-	.size tosrun_irq_entry,.-tosrun_irq_entry
-	.globl tosrun_irq_entry_end
-tosrun_irq_entry_end:
+	.size tos_irq_entry,.-tos_irq_entry
+	.globl tos_irq_entry_end
+tos_irq_entry_end:
 
-/* tosrun_irq_ret: a thunk (hc/exe.c) calls this when an interrupt has come in
+/* tos_irq_ret: a thunk (hc/exe.c) calls this when an interrupt has come in
  * the C function that it is back from.  RAX is what that returned. */
-	.section .text.tosrun_irq_ret,"ax",@progbits
-	.globl tosrun_irq_ret
-	.type tosrun_irq_ret,@function
-tosrun_irq_ret:
+	.section .text.tos_irq_ret,"ax",@progbits
+	.globl tos_irq_ret
+	.type tos_irq_ret,@function
+tos_irq_ret:
 	push	rbp
 	mov	rbp,rsp
 	push	rax
@@ -422,15 +422,15 @@ tosrun_irq_ret:
 	mov	rax,[rbp-8]
 	leave
 	ret
-	.size tosrun_irq_ret,.-tosrun_irq_ret
+	.size tos_irq_ret,.-tos_irq_ret
 
-/* void tosrun_int_call(U8 *hndlr): an interrupt, as the CPU makes one.
+/* void tos_int_call(U8 *hndlr): an interrupt, as the CPU makes one.
  * The handler ends in IRETQ: it runs on an interrupt frame, with the
  * user mode selectors, so that its IRETQ comes back here. */
-	.section .text.tosrun_int_call,"ax",@progbits
-	.globl tosrun_int_call
-	.type tosrun_int_call,@function
-tosrun_int_call:
+	.section .text.tos_int_call,"ax",@progbits
+	.globl tos_int_call
+	.type tos_int_call,@function
+tos_int_call:
 	push	rbp
 	mov	rbp,rsp
 	push	rbx
@@ -456,6 +456,6 @@ tosrun_int_call:
 	pop	rbx
 	pop	rbp
 	ret
-	.size tosrun_int_call,.-tosrun_int_call
+	.size tos_int_call,.-tos_int_call
 
 	.section .note.GNU-stack,"",@progbits

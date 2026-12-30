@@ -1,6 +1,6 @@
 #include "::/Dif/Common"
 #include "::/Dif/TextPart"
-//The text functions of the screen: TOSRUN's in C, TempleOS's in asm
+//The text functions of the screen: TOS's in C, TempleOS's in asm
 #define CELLS (TEXT_ROWS*TEXT_COLS)
 U0 T(I64 n) {
   CTask *t=CAlloc(sizeof(CTask)); U32 *real=gr.text_base,*a=MAlloc(CELLS*4),*b=MAlloc(CELLS*4),at[400]; U8 s[400];

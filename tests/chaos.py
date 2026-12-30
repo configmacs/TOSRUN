@@ -6,14 +6,14 @@ with nonsense for arguments.
 
 SEEDS runs (default 60), six side by side, of CALLS calls (default 100)
 each.  Every call has a task of its own (tests/chaos/Chaos.HC).  It may
-end in any exception, but TOSRUN must go on: after each call its modes, a
+end in any exception, but TOS must go on: after each call its modes, a
 fresh task and Adam's heaps are looked at.  Reported are those that leave
-trouble behind, can't be ended, end TOSRUN, or make it stand still; what
+trouble behind, can't be ended, end TOS, or make it stand still; what
 such a run printed goes to build/chaos/bad_SEED.txt.
 
 show   print each call; from=N with CALLS 1 repeats call N alone
 long   only functions that take a text, and long ones for them
-fails  one of the first 40 allocations of each call fails (the TOSRUN that
+fails  one of the first 40 allocations of each call fails (the TOS that
        tests/nomem.py makes for itself is used)
 cpu=N  all on that CPU
 
@@ -31,7 +31,7 @@ import subprocess
 import sys
 import time
 
-from scratch import ROOT, TOSRUN
+from scratch import ROOT, TOS
 
 WORK = os.path.join(ROOT, 'build', 'chaos')
 FRESH = os.path.join(WORK, 'fresh')
@@ -83,7 +83,7 @@ def children(pid):
     return out
 
 
-def run(tosrun, fresh, seed, start, calls, defs):
+def run(tos, fresh, seed, start, calls, defs):
     top = folders.get()
     try:
         os.makedirs(top + '/C', exist_ok=True)
@@ -97,7 +97,7 @@ def run(tosrun, fresh, seed, start, calls, defs):
                'bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
                '--bind', top, top, '--setenv', 'TMPDIR', top + '/tmp', '--unshare-pid', '--unshare-ipc', '--unshare-net',
                '--die-with-parent', '--chdir', top,
-               tosrun, '--headless', '--quit', '100', '--cpus', '3', '--root', top, '::/Chaos/Go.HC']
+               tos, '--headless', '--quit', '100', '--cpus', '3', '--root', top, '::/Chaos/Go.HC']
         p = subprocess.Popen(cmd, stdout=open(out, 'wb'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         last, t0, still = None, time.time(), False
         while p.poll() is None:
@@ -112,7 +112,7 @@ def run(tosrun, fresh, seed, start, calls, defs):
                 still = True
                 for c in children(p.pid):       # where is it?
                     try:
-                        if os.readlink('/proc/%d/exe' % c) == os.path.realpath(tosrun):
+                        if os.readlink('/proc/%d/exe' % c) == os.path.realpath(tos):
                             os.kill(c, signal.SIGQUIT)
                     except OSError:
                         pass
@@ -143,14 +143,14 @@ def main():
                                                     ('FAILS 40', 'fails' in words)) if on)
     if 'cpu' in opts:
         defs += '#define CPU %d\n' % int(opts['cpu'])
-    tosrun = TOSRUN
+    tos = TOS
     if 'fails' in words:
         import nomem
         nomem.build()
-        tosrun = nomem.TOSRUN
+        tos = nomem.TOS
     shutil.rmtree(FRESH, ignore_errors=True)
     os.makedirs(FRESH)
-    if subprocess.run([TOSRUN, '--headless', '--quit', '30', '--root', FRESH, '-e', '1;'],
+    if subprocess.run([TOS, '--headless', '--quit', '30', '--root', FRESH, '-e', '1;'],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
         sys.exit('chaos: could not install TempleOS in ' + FRESH)
     fresh = look(FRESH + '/C')
@@ -158,7 +158,7 @@ def main():
         folders.put('%s/%d' % (WORK, i + 1))
     trouble = 0
     with cf.ThreadPoolExecutor(PARTS) as ex:
-        for f in cf.as_completed([ex.submit(run, tosrun, fresh, s, int(opts.get('from', 0)), calls, defs)
+        for f in cf.as_completed([ex.submit(run, tos, fresh, s, int(opts.get('from', 0)), calls, defs)
                                   for s in range(first, first + seeds)]):
             seed, bad, still, rc, call, text = f.result()
             if 'show' in words:
@@ -170,7 +170,7 @@ def main():
                 o.write(text)
             what = 'stands still' if still else 'trouble' if re.search(r'^TROUBLE', text, re.M) else 'died'
             print('seed %d: %s, status %s, at %s' % (seed, what, rc, call[:300]))
-            for l in [l for l in text.split('\n') if 'TROUBLE' in l or l.startswith('tosrun: ') and 'canvas' not in l][:4]:
+            for l in [l for l in text.split('\n') if 'TROUBLE' in l or l.startswith('tos: ') and 'canvas' not in l][:4]:
                 print('    ' + l[:300])
             sys.stdout.flush()
     print('%d runs: %d with trouble' % (seeds, trouble))

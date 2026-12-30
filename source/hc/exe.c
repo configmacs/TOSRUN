@@ -232,13 +232,13 @@ U8 *native_thunk_raw(void *fn, I64 nargs, const char *argtypes, char rettype, I6
   } else
     tb(&t, 1, 0xC3);
   t.b[back - 1] = (U8)(t.n - back);
-  tb(&t, 1, 0xE8);                                 /* late: call tosrun_irq_ret: an interrupt has come in there */
+  tb(&t, 1, 0xE8);                                 /* late: call tos_irq_ret: an interrupt has come in there */
   I64 ret_pos = t.n;
   tb32(&t, 0);
   tb(&t, 2, 0xEB, (int)(back - t.n - 2));          /* jmp back */
   /* Thunks outlive the task that asked for them: Adam's code heap. */
   U8 *code = MAlloc(t.n, (CTask *)adam_task->code_heap);
-  const I32 to_ret = (I32)((I64)tosrun_irq_ret - (I64)(code + ret_pos + 4));
+  const I32 to_ret = (I32)((I64)tos_irq_ret - (I64)(code + ret_pos + 4));
   memcpy(t.b + ret_pos, &to_ret, 4);
   memcpy(code, t.b, t.n);
   __builtin___clear_cache((char *)code, (char *)code + t.n);
@@ -518,7 +518,7 @@ I64 ExeCmdLine(CCmpCtrl *cc) {
     cc->flags &= ~CCF_HAS_MISC_DATA;
     U8 *code = LexStmt2Bin(cc, &type, CMPF_PRS_SEMICOLON);
     if (code != (U8 *)INVALID_PTR) {
-      if (obj_on && !(cc->flags & CCF_EXE_BLK) && !obj_stmt(cc, code_obj)) continue;       /* tosrun -o: the program runs it */
+      if (obj_on && !(cc->flags & CCF_EXE_BLK) && !obj_stmt(cc, code_obj)) continue;       /* tos -o: the program runs it */
       if (!(cc->flags & CCF_JUST_LOAD)) {
         Obj *co = code_obj;
         if (obj_on) obj_ready(cc, co);
@@ -873,7 +873,7 @@ void StreamDir(void) {
     dirname = DirCur(NULL, NULL);      /* it is on no drive */
   else
     dirname = DirFile(name, NULL, NULL);
-  if (!dirname && tosrun_fix[FIX_ROOT_DIR] && name[0] && name[1] == ':')
+  if (!dirname && tos_fix[FIX_ROOT_DIR] && name[0] && name[1] == ':')
     dirname = MStrPrint((U8 *)"%C:/", (I64)name[0]);     /* DirFile() finds no folder for "C:/File" */
   if (dirname) {
     I64 a = (I64)dirname;

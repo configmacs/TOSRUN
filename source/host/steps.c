@@ -1,8 +1,8 @@
 /* steps.c --- the steps of the command line (--type, --wait, --shot ...):
  * done one after the other, once the program starts, or without one, once
- * the desktop is up.  A client's steps (tosrun --to ID) come from remote.c,
+ * the desktop is up.  A client's steps (tos --to ID) come from remote.c,
  * and go through step_do() as well. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include "../kernel/kernel.h"
 #include <errno.h>
@@ -51,7 +51,7 @@ void steps_wait_ready(void) {
   for (int calm = 0; calm < 10; host_sleep(0.01)) calm = desktop_ready() ? calm + 1 : 0;
 }
 
-/* Do a step in this TOSRUN.  What it gives, a picture or text, is in *_data,
+/* Do a step in this TOS.  What it gives, a picture or text, is in *_data,
  * malloc'ed.  Why it could not be done, or NULL. */
 const char *step_do(const Step *s, char **_data, size_t *_n) {
   const char *why = NULL;
@@ -100,7 +100,7 @@ Bool step_result(const Step *s, const char *data, size_t n) {
     ok = FALSE;
     e = errno;
   }
-  if (!ok) host_log("tosrun: can't write %s: %s", s->str, strerror(e));
+  if (!ok) host_log("tos: can't write %s: %s", s->str, strerror(e));
   return ok;
 }
 
@@ -112,7 +112,7 @@ static void *steps_thread(void *arg) {
     char *data = NULL;
     size_t n;
     const char *why = step_do(s, &data, &n);
-    if (why) host_log("tosrun: %s", why);
+    if (why) host_log("tos: %s", why);
     if (why || !step_result(s, data, n)) steps_failed = TRUE;
     free(data);
   }
@@ -125,6 +125,6 @@ void steps_start(void) {
   pthread_t th;
   if (!opts.nsteps && !opts.background) return;
   if (pthread_create(&th, NULL, steps_thread, NULL)) host_die("can't start a thread");
-  pthread_setname_np(th, "tosrun-steps");
+  pthread_setname_np(th, "tos-steps");
   pthread_detach(th);
 }

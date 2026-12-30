@@ -4,7 +4,7 @@
  * the system timer is derived from it at the PIT's 1.193182 MHz, and the
  * PC speaker is reached through the emulated ports in io.c, as Snd()
  * does in TempleOS. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../host/host.h"
 #include "../hc/hc.h"
@@ -250,7 +250,7 @@ void ProgressBarsRst(U8 *path) {
   memset(sys_progresses, 0, PROGRESS_BARS_NUM * sizeof(CProgress));
 }
 
-#ifndef TOSRUN_RT                  /* rt/term.c, or DocGetStr2() */
+#ifndef TOS_RT                  /* rt/term.c, or DocGetStr2() */
 U8 *SysGetStr2(I64 flags) {
   (void)flags;
   U8 buf[512];
@@ -259,24 +259,24 @@ U8 *SysGetStr2(I64 flags) {
   return StrNew(buf, NULL);
 }
 
-/* Ctrl-Alt-Del.  The machine reset becomes starting TOSRUN over, with the
+/* Ctrl-Alt-Del.  The machine reset becomes starting TOS over, with the
  * same arguments, but for what is done once. */
 void reboot(Bool progs) {
   std_wait(2);
   char **argv = remote_reboot(reboot_args(progs));
-  tosrun_cleanup();
+  tos_cleanup();
   std_end();
   signals_undo();
   execv("/proc/self/exe", argv);
-  host_log("tosrun: reboot failed");
+  host_log("tos: reboot failed");
   _exit(1);
 }
 
 /* A program of the command line would do it again and again: it is over
- * with the machine, and TOSRUN is too, or goes on in the background. */
+ * with the machine, and TOS is too, or goes on in the background. */
 void Reboot(void) {
   const Bool first = prog_first();
-  if (first && !opts.background) tosrun_exit(0);
+  if (first && !opts.background) tos_exit(0);
   reboot(!first);
 }
 #endif

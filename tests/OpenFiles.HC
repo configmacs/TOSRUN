@@ -1,4 +1,4 @@
-//test: a CFile that is closed, written over, or left open does no harm to other files, or to TOSRUN's own; on RedSea it is what it is in TempleOS, the number of a block
+//test: a CFile that is closed, written over, or left open does no harm to other files, or to TOS's own; on RedSea it is what it is in TempleOS, the number of a block
 //folder: D
 //expect: a closed one: 0
 //expect: any number: 0 written, 0 read

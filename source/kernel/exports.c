@@ -6,7 +6,7 @@
  * these names bind to the C code through thunks made from the HolyC
  * prototypes.  Names without an entry stay extern until HolyC code
  * defines them. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 #include <math.h>
@@ -146,7 +146,7 @@ EXPORT I64 k_call_ext_num(I64 num, I64 argc, I64 *argv) {
  * bare C export (no HolyC prototype) gets them in registers. */
 /* CallExtStr: call a function by name if it exists (skip it if it is only
  * declared, as TempleOS does with its zero exe_addr). */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 I64 k_call_ext_str(U8 *name, I64 argc, I64 *argv) {
   void *f = rt_fun(name);
   return f ? hc_call(f, argc, argv) : 0;
@@ -276,8 +276,8 @@ extern char x_DskCacheInvalidate[] __asm__("DskCacheInvalidate");
 extern char x_DskChg[] __asm__("DskChg");
 extern char x_DrvSerialNum[] __asm__("DrvSerialNum");
 /* klabels.c */
-extern char tosrun_put_hex_u64[], tosrun_put_hex_u32[], tosrun_put_hex_u16[], tosrun_put_hex_u8[];
-extern char tosrun_put_chars[], tosrun_put_str[], tosrun_sys_idle_pt[], tosrun_sys_ram_reboot[], tosrun_sys_ram_reboot_end[];
+extern char tos_put_hex_u64[], tos_put_hex_u32[], tos_put_hex_u16[], tos_put_hex_u8[];
+extern char tos_put_chars[], tos_put_str[], tos_sys_idle_pt[], tos_sys_ram_reboot[], tos_sys_ram_reboot_end[];
 extern U16 mem_e801[2];
 extern CMemE820 mem_e820[];
 extern U64 mem_pml2, mem_pml3, mem_pml4, mem_2meg_num, mem_1gig_num, mem_512gig_num;
@@ -374,7 +374,7 @@ extern char x_Ui[] __asm__("Ui");
 extern char x_StrScan_hc[] __asm__("StrScan_hc");
 extern char x_CmdLinePmt[] __asm__("CmdLinePmt");
 extern char hc_SysTry[];           /* arch.S: the same */
-extern char tosrun_call_stk_grow[];  /* sched.c: assembly, HolyC convention */
+extern char tos_call_stk_grow[];  /* sched.c: assembly, HolyC convention */
 extern char x_OptClassFwd[] __asm__("OptClassFwd");
 extern char x_DrvModelNum[] __asm__("DrvModelNum");
 extern char x_DrvEnable[] __asm__("DrvEnable");
@@ -383,8 +383,8 @@ extern char x_BlkDevDel[] __asm__("BlkDevDel");
 extern char x_HostDrvMount[] __asm__("HostDrvMount");
 extern char x_HostDrvUnused[] __asm__("HostDrvUnused");
 extern char x_HostDrvChk[] __asm__("HostDrvChk");
-extern char x_TosrunDocPutS[] __asm__("TosrunDocPutS");
-extern char x_TosrunDocInsDoc[] __asm__("TosrunDocInsDoc");
+extern char x_TosDocPutS[] __asm__("TosDocPutS");
+extern char x_TosDocInsDoc[] __asm__("TosDocInsDoc");
 extern char x_FilesFindMatch[] __asm__("FilesFindMatch");
 extern char x_Cd2DirEntry[] __asm__("Cd2DirEntry");
 extern char x_FileAttr[] __asm__("FileAttr");
@@ -729,7 +729,7 @@ typedef struct Export { const char *name; void *addr; Bool fn; } Export;
 #define F(n, f) {n, (void *)(f), TRUE},
 #define V(n, v) {n, (void *)(v), FALSE},
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 static const Export exports[] = {
     /* KernelA.HH _extern labels */
     F("_BEQU", k_bequ) F("_LBEQU", k_lbequ) F("_BIT_FIELD_EXT_U32", BFieldExtU32) F("_BIT_FIELD_OR_U32", BFieldOrU32)
@@ -940,7 +940,7 @@ static const Export exports[] = {
     F("DrvMap", x_DrvMap) F("DskCacheInit", x_DskCacheInit) F("DskCacheInvalidate", x_DskCacheInvalidate)
     F("DskChg", x_DskChg) F("DrvSerialNum", x_DrvSerialNum) F("DrvModelNum", x_DrvModelNum)
     F("DrvEnable", x_DrvEnable) F("BlkDevNextFreeSlot", x_BlkDevNextFreeSlot) F("BlkDevDel", x_BlkDevDel)
-    F("HostDrvMount", x_HostDrvMount) F("HostDrvUnused", x_HostDrvUnused) F("HostDrvChk", x_HostDrvChk) F("TosrunDocPutS", x_TosrunDocPutS) F("TosrunDocInsDoc", x_TosrunDocInsDoc) F("FilesFindMatch", x_FilesFindMatch) F("Cd2DirEntry", x_Cd2DirEntry)
+    F("HostDrvMount", x_HostDrvMount) F("HostDrvUnused", x_HostDrvUnused) F("HostDrvChk", x_HostDrvChk) F("TosDocPutS", x_TosDocPutS) F("TosDocInsDoc", x_TosDocInsDoc) F("FilesFindMatch", x_FilesFindMatch) F("Cd2DirEntry", x_Cd2DirEntry)
     F("FileAttr", x_FileAttr) F("FileNameChk", x_FileNameChk) F("ToggleZorNotZ", x_ToggleZorNotZ)
     F("FileNameTmpTxt", x_FileNameTmpTxt) F("DirFile", x_DirFile) F("CFileNameTo", x_CFileNameTo)
     F("Name2DirClus", x_Name2DirClus) F("Name2ParentDirClus", x_Name2ParentDirClus)
@@ -952,10 +952,10 @@ static const Export exports[] = {
     F("FSize", x_FSize) F("FOpen", x_FOpen) F("FClose", x_FClose) F("FBlkRead", x_FBlkRead)
     F("FBlkWrite", x_FBlkWrite) F("StreamDir", x_StreamDir) F("LexD2I32", x_LexD2I32) F("LexD3I32", x_LexD3I32)
     /* klabels.c: kernel asm labels */
-    V("PUT_HEX_U64", tosrun_put_hex_u64) V("PUT_HEX_U32", tosrun_put_hex_u32) V("PUT_HEX_U16", tosrun_put_hex_u16)
-    V("PUT_HEX_U8", tosrun_put_hex_u8) V("PUT_CHARS", tosrun_put_chars) V("PUT_STR", tosrun_put_str)
-    V("SYS_RAM_REBOOT", tosrun_sys_ram_reboot) V("SYS_RAM_REBOOT_END", tosrun_sys_ram_reboot_end)
-    V("SYS_IDLE_PT", tosrun_sys_idle_pt) V("MEM_E801", mem_e801) V("MEM_E820", mem_e820)
+    V("PUT_HEX_U64", tos_put_hex_u64) V("PUT_HEX_U32", tos_put_hex_u32) V("PUT_HEX_U16", tos_put_hex_u16)
+    V("PUT_HEX_U8", tos_put_hex_u8) V("PUT_CHARS", tos_put_chars) V("PUT_STR", tos_put_str)
+    V("SYS_RAM_REBOOT", tos_sys_ram_reboot) V("SYS_RAM_REBOOT_END", tos_sys_ram_reboot_end)
+    V("SYS_IDLE_PT", tos_sys_idle_pt) V("MEM_E801", mem_e801) V("MEM_E820", mem_e820)
     V("MEM_PML2", &mem_pml2) V("MEM_PML3", &mem_pml3) V("MEM_PML4", &mem_pml4) V("MEM_2MEG_NUM", &mem_2meg_num)
     V("MEM_1GIG_NUM", &mem_1gig_num) V("MEM_512GIG_NUM", &mem_512gig_num)
     V("COREAP_16BIT_INIT", coreap_16bit_init) V("COREAP_16BIT_INIT_END", coreap_16bit_init + 16)
@@ -989,7 +989,7 @@ static const Export exports[] = {
     F("ClusWrite", x_ClusWrite) F("FAT32FreeClus", x_FAT32FreeClus) F("RedSeaFreeClus", x_RedSeaFreeClus)
     F("DVDImageRead", x_DVDImageRead) F("DVDImageWrite", x_DVDImageWrite) F("DrvRep", x_DrvRep)
     F("Fmt", x_Fmt) F("Cmp", x_Cmp) F("Load", x_Load) F("Un", x_Un) F("U", x_U) F("Ui", x_Ui)
-    F("StrScan", x_StrScan_hc) F("CmdLinePmt", x_CmdLinePmt) V("CallStkGrow", tosrun_call_stk_grow) F("OptClassFwd", x_OptClassFwd)
+    F("StrScan", x_StrScan_hc) F("CmdLinePmt", x_CmdLinePmt) V("CallStkGrow", tos_call_stk_grow) F("OptClassFwd", x_OptClassFwd)
 };
 
 /* hostsym.c: which host functions TempleOS knows, and by what name
@@ -1003,7 +1003,7 @@ void exports_init(void) {
 }
 
 /* The export table of a TempleOS binary (LoadPass1()): an entry worth 0
- * for each symbol it exports that TOSRUN has no entry for.  The kernel's own end
+ * for each symbol it exports that TOS has no entry for.  The kernel's own end
  * is where it is in TempleOS: behind that programs have low memory. */
 static void sys_syms_from_bin(const char *filename) {
   I64 size = 0;
@@ -1053,7 +1053,7 @@ static void sys_syms_from_bin(const char *filename) {
 /* TempleOS's compiler exports every function, global and `::` label of
  * the kernel and of the compiler, public or not, so Adam's hash table
  * holds them all, and docs link to them by name (MN:KMain, MN:PrsStmt).
- * Those TOSRUN does not have, the hardware and the compiler's insides
+ * Those TOS does not have, the hardware and the compiler's insides
  * among them, get an entry worth 0, so that their names are known, and
  * MapFileLoad() gives them their source links.  FunSegFind() passes over
  * an entry worth 0. */
@@ -1061,4 +1061,4 @@ void sys_syms_load(void) {
   sys_syms_from_bin("::/0000Boot/0000Kernel.BIN.C");
   sys_syms_from_bin("::/Compiler/Compiler.BIN.Z");
 }
-#endif /* TOSRUN_RT */
+#endif /* TOS_RT */

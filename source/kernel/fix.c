@@ -1,10 +1,10 @@
 /* fix.c --- F64 arithmetic that TempleOS gets wrong, put right.
  *
  * TempleOS's own results come from x87.c.  Each fix here is a patch that
- * the command line can turn off (tosrun_fix[], source/host/install.c); then
- * TOSRUN gives TempleOS's bits.
+ * the command line can turn off (tos_fix[], source/host/install.c); then
+ * TOS gives TempleOS's bits.
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include <math.h>
 #include <stdlib.h>
@@ -31,14 +31,14 @@ F64 dec_f64(DecNum *d, I64 e) {
   return strtod(b, NULL);
 }
 
-/* The powers of ten.  A program that tosrun -o makes gets them from the TOSRUN
+/* The powers of ten.  A program that tos -o makes gets them from the TOS
  * that makes it. */
 F64 pow10_tab[618];
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 void pow10_table(void) {
   char b[16];
   for (I64 i = -308; i < 309; i++)
-    if (tosrun_fix[FIX_FLOAT_LITERALS]) {
+    if (tos_fix[FIX_FLOAT_LITERALS]) {
       snprintf(b, sizeof(b), "1e%ld", (long)i);
       pow10_tab[i + 309] = strtod(b, NULL);
     } else
@@ -70,7 +70,7 @@ static F64 exp10_near(F64 d) {
   return (F64)r;
 }
 
-F64 rt_pow10(F64 d) { return tosrun_fix[FIX_FLOAT_LITERALS] ? exp10_near(d) : x87_pow10(d); }
+F64 rt_pow10(F64 d) { return tos_fix[FIX_FLOAT_LITERALS] ? exp10_near(d) : x87_pow10(d); }
 
 /* x`y where the x87 has it wrong: x of 0, no numbers and infinities, and
  * roots of negative numbers, as C has them. */
@@ -88,7 +88,7 @@ static F64 pow_odd(F64 x, F64 y) {
 /* The x87 is right for a positive base, and for a negative one to a
  * whole power. */
 F64 rt_pow(F64 x, F64 y) {
-  if (tosrun_fix[FIX_POW] && !(isfinite(x) && isfinite(y) && (x > 0 || (x < 0 && (fabs(y) >= 0x1p53 || (F64)(I64)y == y)))))
+  if (tos_fix[FIX_POW] && !(isfinite(x) && isfinite(y) && (x > 0 || (x < 0 && (fabs(y) >= 0x1p53 || (F64)(I64)y == y)))))
     return pow_odd(x, y);
   return x87_pow(x, y);
 }

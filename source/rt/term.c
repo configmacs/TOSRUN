@@ -19,7 +19,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-U16 tosrun_unicode(U8 ch);
+U16 tos_unicode(U8 ch);
 CKeyDevEntry *KeyDevAdd(void *fp_put_key, void *fp_puts, I64 priority, Bool key_descs);
 void SleepUntil(I64 wake_jiffy);
 I64 Char2ScanCode(I64 ch, I64 sc_flags);
@@ -121,7 +121,7 @@ __attribute__((used)) static Bool KDConPutKey(I64 ch, I64 sc) {
 RT_INIT_CON(30, keydev) {
   RT_NEED(prog_poll);
   KeyDevAdd(C2HC(KDConPutKey, "ii", 'B'), C2HC(KDConPutS, "i", 'B'), 0x70000000, FALSE);
-  tosrun_at_exit(rt_flush_last);
+  tos_at_exit(rt_flush_last);
 }
 
 /* ------------------------------------------------------------ in */
@@ -145,7 +145,7 @@ static void in_mode(Bool keys) {
   if (in_tty < 0) {
     in_tty = !ioctl(0, TCGETS, &normal);
     if (in_tty) {
-      tosrun_at_exit(normal_again);
+      tos_at_exit(normal_again);
       rt_signals();
     }
   }
@@ -212,7 +212,7 @@ static U32 take(void) {
   U32 u = c & (0x3F >> more);
   for (; more; more--) u = u << 6 | (in[in_first++ % sizeof in] & 0x3F);
   for (U32 i = 1; i < 256; i++)
-    if (tosrun_unicode((U8)i) == u) return i;
+    if (tos_unicode((U8)i) == u) return i;
   return '?';
 }
 

@@ -1,5 +1,5 @@
 I64 (*tput)(U8 *st,U8 *filename=NULL,I64 ccf_flags=0,CLexHashTableContext *htc=NULL)=&ExePutS;
-CHashTable *tosrun_asm=Fs->hash_table;
+CHashTable *tos_asm=Fs->hash_table;
 #include "::/Dif/Orc"
 //Random instructions of all forms, by both assemblers
 CHashOpcode *ops[2048]; I64 ops_num=0;
@@ -42,7 +42,7 @@ U0 Size(U8 *d,I64 lg) {
   if (!RN(12)) lg=RN(4);
   if (RN(10)) CatPrint(d,"%c%d ",'I'+(RN(2)*('U'-'I')),8<<lg);
 }
-//Not FS: and GS:, which are TOSRUN's own Fs and Gs here (tests/AsmFsGs.HC): it makes other code of them.
+//Not FS: and GS:, which are TOS's own Fs and Gs here (tests/AsmFsGs.HC): it makes other code of them.
 U0 Seg(U8 *d) {if (!RN(10)) CatPrint(d,"%z:",RN(4),"ES\0CS\0SS\0DS\0");}
 U0 Mem(U8 *d,I64 lg) {
   I64 a=3; if (!RN(12)) a=RN(3)+1;
@@ -157,16 +157,16 @@ U0 TBlk(I64 n) {
     for (i=0;i<4 || i<m;i++) {if (i<4) CatPrint(st,"@@%d: ",i); if (i==j) CatPrint(st,"_LC%d:\n",k); if (i<m) Line(st);}
     CatPrint(st,"%s::\nUSE64\n}\n12345;",lb);
     Silent(TRUE);
-    Fs->hash_table=tosrun_asm; r1=(*tput)(st); a1=Lab(la,tosrun_asm); b1=Lab(lb,tosrun_asm); Fs->hash_table=old;
+    Fs->hash_table=tos_asm; r1=(*tput)(st); a1=Lab(la,tos_asm); b1=Lab(lb,tos_asm); Fs->hash_table=old;
     for (i=0;st[i];i++) if (st[i]=='_' && st[i+1]=='L' && (st[i+2]=='A' || st[i+2]=='B' || st[i+2]=='C')) st[i+1]='M';
     la[1]=lb[1]='M';
     r2=OPut(st); a2=Lab(la,o_hash); b2=Lab(lb,o_hash);
     Silent(FALSE);
     all_num++;
-    if (r1!=r2) {if (Bad("only one compiles")) "TOSRUN %d, TempleOS %d: %s\n",r1,r2,st;}
+    if (r1!=r2) {if (Bad("only one compiles")) "TOS %d, TempleOS %d: %s\n",r1,r2,st;}
     else if (r1==12345) {
       both++; n1=b1-a1; n2=b2-a2; bytes+=n1;
-      if ((n1!=n2 || !Same2(a1,a2,n1)) && Bad("code")) {"%s\n  %P %P  TOSRUN      ",st,a1,a2; for (i=0;i<n1 && i<64;i++) "%02X ",a1[i]; "\n  TempleOS "; for (i=0;i<n2 && i<64;i++) "%02X ",a2[i]; "\n";}
+      if ((n1!=n2 || !Same2(a1,a2,n1)) && Bad("code")) {"%s\n  %P %P  TOS      ",st,a1,a2; for (i=0;i<n1 && i<64;i++) "%02X ",a1[i]; "\n  TempleOS "; for (i=0;i<n2 && i<64;i++) "%02X ",a2[i]; "\n";}
     } else none++;
   }
   "%d compiled by both (%d bytes), %d by none\n",both,bytes,none;

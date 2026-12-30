@@ -1,12 +1,12 @@
 //test: a program writes over CTasks, documents, symbols, dying tasks: only what it wrote over ends
 //args: --cpus 2
-//expect: tosrun: Own: its CTask was written over: it ends
-//expect: tosrun: Syms: its symbols were written over: some are lost
-//expect: tosrun: Text: its text was written over: some is lost
-//expect: tosrun: Links: its CTask was written over: it ends
-//expect: tosrun: Stack: its CTask was written over: it ends
-//expect: tosrun: Zero: its CTask was written over: it ends
-//expect: tosrun: Other: its CTask was written over: it ends
+//expect: tos: Own: its CTask was written over: it ends
+//expect: tos: Syms: its symbols were written over: some are lost
+//expect: tos: Text: its text was written over: some is lost
+//expect: tos: Links: its CTask was written over: it ends
+//expect: tos: Stack: its CTask was written over: it ends
+//expect: tos: Zero: its CTask was written over: it ends
+//expect: tos: Other: its CTask was written over: it ends
 //expect: 11 tasks ended: 1
 //expect: Adam and the window manager are right: 1
 //expect: frames go on: 1

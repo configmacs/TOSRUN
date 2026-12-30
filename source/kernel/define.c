@@ -1,5 +1,5 @@
 /* define.c --- string defines and define lists (Kernel/KDefine.HC). */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 CHashDefineStr *DefineLoad(const U8 *dname, const U8 *st) {

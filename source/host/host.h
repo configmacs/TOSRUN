@@ -1,26 +1,26 @@
-/* host.h --- the host side of TOSRUN: screen, sound, keyboard and mouse.
+/* host.h --- the host side of TOS: screen, sound, keyboard and mouse.
  *
  * TempleOS sees a VGA card, a PC speaker, a PS/2 keyboard and a PS/2
  * mouse.  These are made from an SDL2 window (or nothing, headless),
  * PulseAudio or ALSA, and SDL's input events. */
 #ifndef HOST_H
 #define HOST_H
-#include "../tosrun.h"
+#include "../tos.h"
 #include <pthread.h>
 
 /* Written down like those of spin_lock_bit(). */
 static inline void mu_lock(pthread_mutex_t *m) {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   HeldLock *h = lock_wanted();
 #endif
   pthread_mutex_lock(m);
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   h->bit = -1;
   h->at = m;
 #endif
 }
 static inline void mu_unlock(pthread_mutex_t *m) {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   lock_back(m, -1);
 #endif
   pthread_mutex_unlock(m);
@@ -101,7 +101,7 @@ void snd_stop(void);
 /* kernel/kbd.c: input as interrupts, from any thread */
 #define HK_E0 0x100                                /* with an E0 prefix */
 #define HK_PAUSE 0xFFFF
-void host_key(I64 sc, Bool up);                    /* a PC scan code, set 1; TOSRUN repeats it while it is down */
+void host_key(I64 sc, Bool up);                    /* a PC scan code, set 1; TOS repeats it while it is down */
 void host_ms_move(I64 x, I64 y);                   /* to a pixel of the canvas, in view */
 void host_ms_bttn(I64 mask, Bool down);            /* 1 left, 2 right, 4 middle */
 void host_ms_wheel(I64 delta);                     /* +1 down, -1 up */
@@ -138,7 +138,7 @@ typedef struct HostJob {
   struct HostJob *next;
   Prog *progs;
   int n, status;                   /* status: 1 after an error or an exception */
-  Bool first;                      /* what TOSRUN was started with */
+  Bool first;                      /* what TOS was started with */
   Bool attended;                   /* somebody types to it: a fault may stop in the debugger */
   Bool answers;                    /* print what the code gives, as a command line does */
   Bool alone;                      /* it got a terminal of its own, as the main one was busy */
@@ -155,7 +155,7 @@ void job_start(HostJob *j);
 Bool job_waits(HostJob *j, char *why, size_t max);      /* it hasn't begun yet, and why */
 Bool on_cpu0(void (*fn)(void *arg), void *arg, double secs);
 
-/* remote.c: the TOSRUN instances of this user, and the tosrun commands that ask them */
+/* remote.c: the TOS instances of this user, and the tos commands that ask them */
 void remote_claim(void);
 void remote_start(void);
 const char *remote_id(void);       /* "" if it has none */

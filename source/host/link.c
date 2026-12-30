@@ -1,16 +1,16 @@
-/* link.c --- tosrun -o: a program as one executable that runs without TOSRUN.
+/* link.c --- tos -o: a program as one executable that runs without TOS.
  *
  * It gets the parts it needs, each as small as it comes: functions,
  * variables and strings.  There are two kinds.  HolyC, the program's own
  * and TempleOS's, is what the compiler put in memory (hc/obj.h).  C is
- * TOSRUN's kernel, compiled a second time for this (source/rt/) and carried
- * along in the tosrun binary as an archive of object files.
+ * TOS's kernel, compiled a second time for this (source/rt/) and carried
+ * along in the tos binary as an archive of object files.
  *
  * From the program's statements choose() finds all that it needs, as a
  * garbage collector does.  The rest is what ld does with a static
  * program: give everything an address, fill in the addresses, write an
  * ELF file. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "../kernel/kernel.h"
 #include "../hc/obj.h"
 #include "host.h"
@@ -164,7 +164,7 @@ static void object_load(const U8 *b) {
   free(sec);
 }
 
-/* The archive (ar) that build.sh puts in tosrun. */
+/* The archive (ar) that build.sh puts in tos. */
 extern const U8 rt_archive[], rt_archive_end[];
 
 static void archive_load(void) {
@@ -182,9 +182,9 @@ static void archive_load(void) {
   }
 }
 
-/* ------------------------------------------------------------ TOSRUN's own C code
+/* ------------------------------------------------------------ TOS's own C code
  *
- * HolyC refers to C functions and variables of the TOSRUN that runs, by
+ * HolyC refers to C functions and variables of the TOS that runs, by
  * address.  The binary's symbol table says what is there, and the archive
  * has the program's version of it under the same name. */
 
@@ -200,7 +200,7 @@ static int own_cmp(const void *a, const void *b) {
 static void own_load(void) {
   I64 size;
   const U8 *b = host_file_get("/proc/self/exe", &size);
-  if (!b) host_die("-o: can't read the tosrun binary: %s", strerror(errno));
+  if (!b) host_die("-o: can't read the tos binary: %s", strerror(errno));
   const Elf64_Ehdr *eh = (const Elf64_Ehdr *)b;
   const Elf64_Shdr *sh = (const Elf64_Shdr *)(b + eh->e_shoff);
   for (I64 i = 0; i < eh->e_shnum; i++) {
@@ -218,9 +218,9 @@ static void own_load(void) {
                             ELF64_ST_BIND(y[k].st_info) == STB_LOCAL ? file : NULL, ELF64_ST_BIND(y[k].st_info) == STB_LOCAL};
     }
   }
-  if (!nowns) host_die("-o: the tosrun binary has no symbol table (it was stripped)");
+  if (!nowns) host_die("-o: the tos binary has no symbol table (it was stripped)");
   for (I64 i = 0; i < nowns; i++)        /* two files can have a static function of the same name */
-    if (owns[i].local && !owns[i].file) host_die("-o: the tosrun binary has no file names in its symbol table (strip -g needs --keep-file-symbols)");
+    if (owns[i].local && !owns[i].file) host_die("-o: the tos binary has no file names in its symbol table (strip -g needs --keep-file-symbols)");
   qsort(owns, nowns, sizeof *owns, own_cmp);
 }
 
@@ -257,9 +257,9 @@ Sec *obj_sec(Obj *o) {
 
 static int unresolved;
 
-/* A function of TOSRUN that programs can't have: calling it says so. */
+/* A function of TOS that programs can't have: calling it says so. */
 static Sec *missing(const char *name) {
-  if (tosrun_verbose) host_log("tosrun: -o: no %s for programs", name);
+  if (tos_verbose) host_log("tos: -o: no %s for programs", name);
   unresolved++;
   static const U8 stub[] = {0xBF, 0, 0, 0, 0, 0xE9, 0, 0, 0, 0};     /* mov edi,name; jmp rt_missing */
   Sec *s = sec_new(name, "", SEG_TEXT, sizeof stub, 1, stub);
@@ -268,7 +268,7 @@ static Sec *missing(const char *name) {
   return s;
 }
 
-/* The program's version of what TOSRUN has at addr. */
+/* The program's version of what TOS has at addr. */
 static Sym *c_sym(I64 addr, I64 *off) {
   const Own *w = own_at(addr, off);
   if (!w) return NULL;
@@ -283,7 +283,7 @@ static Sym *c_sym(I64 addr, I64 *off) {
   return y;
 }
 
-/* Where the program has what TOSRUN has at addr, HolyC's or C's; NULL if it
+/* Where the program has what TOS has at addr, HolyC's or C's; NULL if it
  * does not, unless make. */
 Sec *addr_sec(I64 addr, I64 *off, Bool make) {
   Obj *o = obj_at(addr);
@@ -425,7 +425,7 @@ static void obj_rels(Sec *s) {
   static const U8 types[] = {R_X86_64_32, R_X86_64_64, R_X86_64_PC32, R_X86_64_TPOFF32, R_X86_64_TPOFF32, R_X86_64_TPOFF32,
                              R_X86_64_PC32};
   static const char *const names[] = {[RF_TASK] = "cur_task", [RF_CPU] = "cur_cpu", [RF_IRQ] = "irq_missed",
-                                      [RF_IRQ_RET] = "tosrun_irq_ret"};
+                                      [RF_IRQ_RET] = "tos_irq_ret"};
   if (o->bad) host_die("-o: %s: an asm block with a 16-bit address", s->file);
   if (o->kind == OB_FUN_SLOT || o->kind == OB_VAR_SLOT) {
     CHashFun *f = o->sym;
@@ -451,7 +451,7 @@ static void obj_rels(Sec *s) {
       if (y)
         rel_new(s, r->pos, types[r->kind], y->sec, NULL, y->val + off + r->add + bias);
       else {
-        host_log("tosrun: -o: %s (%s) refers to %#lx+%ld, which is nothing a program can have", s->name, s->file, (long)r->base,
+        host_log("tos: -o: %s (%s) refers to %#lx+%ld, which is nothing a program can have", s->name, s->file, (long)r->base,
                  (long)r->add);
         unresolved++;
       }
@@ -473,7 +473,7 @@ static Sec *todo;
 /* Does the program use TempleOS's windows and graphics?  If all is found
  * and it does not, it is one for the console. */
 static Bool graphics, console;
-static const Sec *graphics_for;    /* what made it so: for TOSRUN_LINK= */
+static const Sec *graphics_for;    /* what made it so: for TOS_LINK= */
 
 /* The registry is a document, but nobody sees it: what its functions need
  * makes no window.  It comes later, when that is settled. */
@@ -782,7 +782,7 @@ static int va_cmp(const void *a, const void *b) {
   return (x->va > y->va) - (x->va < y->va);
 }
 
-/* The program's C variables that start with what they are in this TOSRUN. */
+/* The program's C variables that start with what they are in this TOS. */
 static void copy_var(const char *name, const void *from, I64 size) {
   Sec *s = sym_sec(name);
   if (!s || !s->live) return;
@@ -798,7 +798,7 @@ static Bool is_named(const Sec *s) {
 }
 
 static void tables(const char *name) {
-  copy_var("tosrun_fix", tosrun_fix, sizeof(Bool) * FIX_NUM);
+  copy_var("tos_fix", tos_fix, sizeof(Bool) * FIX_NUM);
   copy_var("pow10_tab", pow10_tab, sizeof pow10_tab);
   if (opts.cpus_given) copy_var("rt_cpus", &opts.cpus, sizeof opts.cpus);
   if (opts.b_blks != B_BLKS) copy_var("rt_b_blks", &opts.b_blks, sizeof opts.b_blks);
@@ -828,7 +828,7 @@ static void tables(const char *name) {
     if (!in->code->node || !((Sec *)in->code->node)->live) continue;
     if (in->program ? in->done && !in->again : in->nested) continue;
     table_init(in->program ? t_program : t_adam, in);
-    if (in->var && in->var->bytes) memset(in->var->bytes + in->off, 0, in->size);      /* not what it is in this TOSRUN */
+    if (in->var && in->var->bytes) memset(in->var->bytes + in->off, 0, in->size);      /* not what it is in this TOS */
   }
   if (t_funs->live)                /* its entries' places, for now: table_funs() */
     for (I64 i = 0; i < nsecs; i++)
@@ -1031,7 +1031,7 @@ static void link_debug(const char *e) {
 
 /* The program that the compiler has just read (obj_program), as file. */
 void link_program(const char *file) {
-  const char *slash = strrchr(file, '/'), *e = getenv("TOSRUN_LINK");
+  const char *slash = strrchr(file, '/'), *e = getenv("TOS_LINK");
   if (obj_cpus_now && !opts.cpus_given) {     /* I64 a[mp_cnt]; */
     opts.cpus = (int)mp_cnt;
     opts.cpus_given = TRUE;

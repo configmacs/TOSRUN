@@ -1,10 +1,10 @@
-/* remote.c --- instances: each TOSRUN that runs has an ID, and other programs
- * reach it by that: tosrun --to ID, tosrun --list, front ends such as Emacs.
+/* remote.c --- instances: each TOS that runs has an ID, and other programs
+ * reach it by that: tos --to ID, tos --list, front ends such as Emacs.
  *
- * A TOSRUN listens on a Unix socket, ID.sock, in a folder that only the user
- * can open: /run/user/UID/tosrun ($XDG_RUNTIME_DIR), or /tmp/tosrun-UID.  Both
- * ends are here: a thread for each connection of the TOSRUN that serves, and
- * client_main() for the tosrun command that asks.
+ * A TOS listens on a Unix socket, ID.sock, in a folder that only the user
+ * can open: /run/user/UID/tos ($XDG_RUNTIME_DIR), or /tmp/tos-UID.  Both
+ * ends are here: a thread for each connection of the TOS that serves, and
+ * client_main() for the tos command that asks.
  *
  * The client sends requests, each a line and N bytes of text after it:
  *   NAME A B C D N
@@ -15,12 +15,12 @@
  *                            B: print answers, as a command line does
  *   type, shot, view ...     the steps of the command line (step_names)
  *   mount A                  the folder in the text, as drive A or the next free
- *   close                    end TOSRUN
+ *   close                    end TOS
  *   attach                   the connection becomes a screen (front.c)
- * TOSRUN answers all but code, file and attach with
+ * TOS answers all but code, file and attach with
  *   T N  or  P N             N bytes of text, or of a PNG picture, follow
  *   = STATUS N               it is done: 0, or 1 and why, in N bytes of text */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "../kernel/kernel.h"
 #include "host.h"
 #include <dirent.h>
@@ -58,13 +58,13 @@ static const char *sock_dir(void) {
   static char d[80];               /* a socket's name has 107 characters at most */
   const char *run = getenv("XDG_RUNTIME_DIR");
   if (*d) return d;
-  if (run && *run == '/' && strlen(run) <= 107 - ID_MAX - 13) {
-    snprintf(d, sizeof d, "%s/tosrun", run);
+  if (run && *run == '/' && strlen(run) <= 107 - ID_MAX - strlen("/tos/.sock")) {
+    snprintf(d, sizeof d, "%s/tos", run);
     if (private_dir(d)) return d;
   }
-  snprintf(d, sizeof d, "/run/user/%d/tosrun", (int)geteuid());
+  snprintf(d, sizeof d, "/run/user/%d/tos", (int)geteuid());
   if (private_dir(d)) return d;
-  snprintf(d, sizeof d, "/tmp/tosrun-%d", (int)geteuid());
+  snprintf(d, sizeof d, "/tmp/tos-%d", (int)geteuid());
   if (private_dir(d)) return d;
   *d = 0;
   return NULL;
@@ -73,7 +73,7 @@ static const char *sock_dir(void) {
 /* The ID's socket, or with ".log" the file of its messages. */
 static const char *id_file(char *buf, const char *id, const char *ext) {
   const char *d = sock_dir();
-  if (!d) host_die("no private folder for the sockets of TOSRUN (in $XDG_RUNTIME_DIR or /tmp)");
+  if (!d) host_die("no private folder for the sockets of TOS (in $XDG_RUNTIME_DIR or /tmp)");
   snprintf(buf, sizeof(((struct sockaddr_un *)0)->sun_path), "%s/%.*s%s", d, ID_MAX, id, ext);
   return buf;
 }
@@ -154,7 +154,7 @@ static char *conn_bytes(Conn *c, size_t n) {
   return res;
 }
 
-/* ------------------------------------------------------------ TOSRUN's end */
+/* ------------------------------------------------------------ TOS's end */
 
 static char my_id[ID_MAX + 1];
 static int lsock = -1;
@@ -259,7 +259,7 @@ static Bool conn_run(Conn *c, Prog *progs, int n, Bool attended, Bool answers) {
     free(r);
     for (int i = 0; i < n; i++) free((char *)progs[i].str);
     free(progs);
-    return done(c, 1, "TOSRUN has no memory for that, or too many files open");
+    return done(c, 1, "TOS has no memory for that, or too many files open");
   }
   r->out.put = run_put;
   r->out.full = run_full;
@@ -394,7 +394,7 @@ static void *conn_main(void *arg) {
       text = NULL;
     } else if (!strcmp(name, "close")) {
       done(c, 0, NULL);
-      tosrun_close();
+      tos_close();
     } else {
       Step s = {.kind = -1, .str = text, .view = {v[0], v[1], v[2], v[3]}};
       for (int i = 0; i < (int)ARRAY_LEN(step_names); i++)
@@ -405,7 +405,7 @@ static void *conn_main(void *arg) {
       }
       char *data = NULL;
       size_t dn = 0;
-      const char *why = s.kind < 0 ? "this TOSRUN does not know that request; is it an older one?" : step_do(&s, &data, &dn);
+      const char *why = s.kind < 0 ? "this TOS does not know that request; is it an older one?" : step_do(&s, &data, &dn);
       here = (!data || answer(c, s.kind == STEP_SHOT ? 'P' : 'T', data, dn)) && done(c, why != NULL, why);
       free(data);
     }
@@ -442,7 +442,7 @@ static void *listen_main(void *arg) {
       free(c);
       continue;
     }
-    pthread_setname_np(t, "tosrun-client");
+    pthread_setname_np(t, "tos-client");
     pthread_detach(t);
   }
   return NULL;
@@ -455,7 +455,7 @@ static void remote_stop(void) {
   if (opts.background && !rebooting) unlink(id_file(p, my_id, ".log"));
 }
 
-/* Reboot() starts TOSRUN over in this process: the arguments for that, with
+/* Reboot() starts TOS over in this process: the arguments for that, with
  * which it keeps its ID, its window and its drives. */
 char **remote_reboot(char **argv) {
   static char drv[26][4200];
@@ -469,7 +469,7 @@ char **remote_reboot(char **argv) {
   }
   if (opts.background) {
     background_ready();
-    setenv("TOSRUN_BACKGROUND", "1", 1);
+    setenv("TOS_BACKGROUND", "1", 1);
     if (video_shown()) res[n++] = "--show";
   }
   for (int i = 0; i < 26; i++)
@@ -495,7 +495,7 @@ static Bool claim(const char *id) {
       errno = EADDRINUSE;
       return FALSE;
     }
-    if (errno == ECONNREFUSED) unlink(a.sun_path);      /* its TOSRUN is gone */
+    if (errno == ECONNREFUSED) unlink(a.sun_path);      /* its TOS is gone */
     if (bind(s, (struct sockaddr *)&a, sizeof a)) {
       close(s);
       return FALSE;
@@ -515,11 +515,11 @@ static Bool claim(const char *id) {
 void remote_claim(void) {
   const Bool must = opts.background || opts.id;
   if (!sock_dir()) {
-    if (must) host_die("no private folder for the sockets of TOSRUN (in $XDG_RUNTIME_DIR or /tmp)");
+    if (must) host_die("no private folder for the sockets of TOS (in $XDG_RUNTIME_DIR or /tmp)");
     return;
   }
   if (opts.id && !claim(opts.id))
-    host_die(errno == EADDRINUSE ? "there is a TOSRUN with the ID %s already" : "can't use the ID %s", opts.id);
+    host_die(errno == EADDRINUSE ? "there is a TOS with the ID %s already" : "can't use the ID %s", opts.id);
   for (int i = 0; lsock < 0 && i < 100; i++) {
     static const char set[] = "abcdefghijkmnpqrstuvwxyz23456789";      /* 32, none of them alike */
     U8 r[4];
@@ -536,9 +536,9 @@ void remote_claim(void) {
 void remote_start(void) {
   pthread_t t;
   if (lsock < 0) return;
-  tosrun_at_exit(remote_stop);
+  tos_at_exit(remote_stop);
   if (pthread_create(&t, NULL, listen_main, NULL)) return;
-  pthread_setname_np(t, "tosrun-remote");
+  pthread_setname_np(t, "tos-remote");
   pthread_detach(t);
 }
 
@@ -552,8 +552,8 @@ void background(void) {
   int p[2];
   char log[sizeof(((struct sockaddr_un *)0)->sun_path)], b;
   signals_no_pipe();
-  if (getenv("TOSRUN_BACKGROUND")) {       /* it is there already, and rebooted */
-    unsetenv("TOSRUN_BACKGROUND");
+  if (getenv("TOS_BACKGROUND")) {       /* it is there already, and rebooted */
+    unsetenv("TOS_BACKGROUND");
     return;
   }
   id_file(log, my_id, ".log");
@@ -568,12 +568,12 @@ void background(void) {
     if (n == 1) {
       puts(my_id);
       fflush(stdout);
-      if (b == 's') host_log("tosrun: TempleOS rebooted before all steps were done");
+      if (b == 's') host_log("tos: TempleOS rebooted before all steps were done");
       _exit(b == 's');
     }
     FILE *f = fopen(log, "r");             /* it ended: with these messages */
     for (int ch; f && (ch = fgetc(f)) != EOF;) fputc(ch, stderr);
-    host_log("tosrun: TempleOS ended before it was ready");
+    host_log("tos: TempleOS ended before it was ready");
     _exit(1);
   }
   setsid();
@@ -586,8 +586,8 @@ void background(void) {
   dup2(err >= 0 ? err : null, 2);
 }
 
-/* The file of a TOSRUN in the background is in the small memory that the
- * desktop has for its sockets, and a program can make TOSRUN say the same
+/* The file of a TOS in the background is in the small memory that the
+ * desktop has for its sockets, and a program can make TOS say the same
  * thing for ever.  Only the last messages stay. */
 #define LOG_FILE_MAX (1 << 20)
 void background_log_cut(void) {
@@ -611,7 +611,7 @@ void background_log_cut(void) {
 void background_ready(void) {
   const int fd = __atomic_exchange_n(&ready_fd, -1, __ATOMIC_ACQ_REL);
   if (fd < 0) return;
-  if (write(fd, opts.nsteps && !steps_over ? "s" : "r", 1) < 0) tosrun_exit(1);   /* the command was broken off */
+  if (write(fd, opts.nsteps && !steps_over ? "s" : "r", 1) < 0) tos_exit(1);   /* the command was broken off */
   close(fd);
 }
 
@@ -625,8 +625,8 @@ static Bool ask(Conn *c, const char *name, const I64 *v, const char *text, size_
   return sock_send(c->fd, l, (size_t)k) && (!n || sock_send(c->fd, text, n));
 }
 
-/* What TOSRUN answers, to its "=".  Text goes to stdout, or to *_data if
- * that is not NULL, as a picture does.  The status, or -1 if TOSRUN is gone. */
+/* What TOS answers, to its "=".  Text goes to stdout, or to *_data if
+ * that is not NULL, as a picture does.  The status, or -1 if TOS is gone. */
 static int get(Conn *c, char **_data, size_t *_n) {
   char l[80];
   for (;;) {
@@ -636,7 +636,7 @@ static int get(Conn *c, char **_data, size_t *_n) {
       if (sscanf(l + 1, "%ld %ld", &status, &len) != 2) return -1;
       char *why = conn_bytes(c, (size_t)len);
       if (!why) return -1;
-      if (*why) host_log("tosrun: %s", why);
+      if (*why) host_log("tos: %s", why);
       free(why);
       return (int)status;
     }
@@ -644,7 +644,7 @@ static int get(Conn *c, char **_data, size_t *_n) {
     char *b = conn_bytes(c, (size_t)len);
     if (!b) return -1;
     if (l[0] == 'W') {
-      host_log("tosrun: %s", b);
+      host_log("tos: %s", b);
       free(b);
       continue;
     }
@@ -662,11 +662,11 @@ static int get(Conn *c, char **_data, size_t *_n) {
 
 static void to_connect(Conn *c, const char *id) {
   c->fd = id_connect(id);
-  if (c->fd < 0) host_die("no TOSRUN with the ID %s; tosrun --list shows those that run", id);
+  if (c->fd < 0) host_die("no TOS with the ID %s; tos --list shows those that run", id);
 }
 
 static int gone(const char *id) {
-  host_log("tosrun: %s ended", id);
+  host_log("tos: %s ended", id);
   return 1;
 }
 
@@ -748,7 +748,7 @@ static int talk_main(const char *id) {
 
 static void *get_main(void *arg) { return (void *)(I64)get(arg, NULL, NULL); }
 
-/* A file by a name that means the same in TOSRUN's folder; or, if there is
+/* A file by a name that means the same in TOS's folder; or, if there is
  * none, as it is: one on TempleOS's drives. */
 static char *full_name(const char *file) {
   char *r = realpath(file, NULL);
@@ -777,7 +777,7 @@ static int to_main(const char *id) {
     Bool ok = TRUE;
     I64 v[4] = {0};
     for (int i = 0; i < opts.nsteps; i++) v[0] |= opts.steps[i].kind == STEP_TYPE;
-    /* It has something to type, but perhaps not at once: TOSRUN is to know. */
+    /* It has something to type, but perhaps not at once: TOS is to know. */
     if (v[0] && (!ask(&steps, "type", NULL, NULL, 0) || get(&steps, NULL, NULL) < 0)) return gone(id);
     to_connect(&jobs, id);
     for (int i = 0; i < opts.nprogs; i++) {
@@ -822,7 +822,7 @@ static int close_main(const char *id) {
   char *s = NULL;
   size_t n;
   to_connect(&c, id);
-  struct timeval tv = {15, 0};             /* tosrun_exit() gives its clean-up 10 seconds */
+  struct timeval tv = {15, 0};             /* tos_exit() gives its clean-up 10 seconds */
   setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
   Bool ok = ask(&c, "close", NULL, NULL, 0) && get(&c, &s, &n) >= 0;
   errno = 0;
@@ -831,7 +831,7 @@ static int close_main(const char *id) {
   free(s);
   close(c.fd);
   if (late) {
-    host_log("tosrun: %s does not answer", id);
+    host_log("tos: %s does not answer", id);
     return 1;
   }
   return 0;
@@ -881,7 +881,7 @@ static int list_main(void) {
       unlink(id_file(p, ids[i], ".sock"));
       id_file(p, ids[i], ".log");
       if (!stat(p, &st) && st.st_size)
-        host_log("tosrun: %s ended without a goodbye; its last messages are in %s", ids[i], p);
+        host_log("tos: %s ended without a goodbye; its last messages are in %s", ids[i], p);
       else
         unlink(p);
       continue;

@@ -421,7 +421,7 @@ static void xvars_in(Prs *p) {
     if (p->vars[i].xreg) movsd_xm(p->code, p->vars[i].xreg, mem_reg(RBP, p->vars[i].off));
 }
 
-/* Call a function of TOSRUN's. */
+/* Call a function of TOS's. */
 static void call_out(Prs *p, const void *fn) {
   xvars_out(p);
   call_abs(p->code, fn);
@@ -1131,7 +1131,7 @@ static Bool and_whole(Node *n) {
   return !(k >> 32) || !(k & (k - 1));
 }
 
-/* ZF: a&b is 0.  In a condition (br), and if neither is such a constant, TOSRUN
+/* ZF: a&b is 0.  In a condition (br), and if neither is such a constant, TOS
  * as TempleOS tests as many bits as the smaller type has (ICAndBranch), so
  * those that only the sign of an I8, I16 or I32 sets are not seen. */
 static void test_and(Prs *p, Node *n, Bool br) {
@@ -1965,7 +1965,7 @@ static Bool x87_fun(Prs *p, I64 ic) {
     case IC_SQRT: BYTES(c, "\xD9\xFA"); break;              /* fsqrt */
     case IC_ATAN: BYTES(c, "\xD9\xE8\xD9\xF3" FNSTSW_TEST "\x75\xF6"); break;       /* fld1; 1: fpatan .. jnz 1b */
     default:
-      if (!tosrun_fix[FIX_LARGE_ANGLES]) {
+      if (!tos_fix[FIX_LARGE_ANGLES]) {
         if (ic == IC_TAN) BYTES(c, "\xD9\xF2" FNSTSW_TEST "\x75\xF6" ST_POP);       /* 1: fptan .. jnz 1b */
         else if (ic == IC_SIN) BYTES(c, "\xD9\xFE");
         else BYTES(c, "\xD9\xFF");

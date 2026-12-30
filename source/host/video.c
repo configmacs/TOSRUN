@@ -5,9 +5,9 @@
  * whenever it changes and turns key presses into PC scan codes (set 1,
  * as the 8042 hands them to TempleOS) and mouse moves into mouse
  * interrupts.  It starts when a window is first wanted, which can be
- * while TOSRUN runs (tosrun --to ID --show); other threads leave word for it
+ * while TOS runs (tos --to ID --show); other threads leave word for it
  * in want. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <SDL2/SDL.h>
 #include <errno.h>
@@ -192,7 +192,7 @@ static Bool window_open(void) {
   SDL_SetHint(SDL_HINT_GRAB_KEYBOARD, "1");     /* so Ctrl-Alt keys reach TempleOS when grabbed */
   if (SDL_Init(SDL_INIT_VIDEO) < 0) return FALSE;
   win_place(&x, &y, &w, &h);
-  snprintf(title, sizeof title, "TOSRUN%s%s", *remote_id() ? " " : "", remote_id());
+  snprintf(title, sizeof title, "TOS%s%s", *remote_id() ? " " : "", remote_id());
   win = SDL_CreateWindow(title, x, y, w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
   if (!win || !(ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC))) return FALSE;
   SDL_ShowCursor(SDL_DISABLE);                           /* TempleOS draws its own */
@@ -219,7 +219,7 @@ static void *video_main(void *arg) {
     while (got) {
       switch (e.type) {
         case SDL_QUIT:
-          if (!opts.background) tosrun_close();
+          if (!opts.background) tos_close();
           hide();                                        /* it goes on without a window */
           break;
         case SDL_KEYDOWN:
@@ -318,7 +318,7 @@ const char *video_show(const char *env) {
     state = NO_WINDOW;
     res = "no window: can't start a thread";
   } else
-    pthread_setname_np(t, "tosrun-video");
+    pthread_setname_np(t, "tos-video");
   pthread_attr_destroy(&a);
   while (state == STARTING) pthread_cond_wait(&cv, &mu);
   if (state == NO_WINDOW && !res) res = why_not;

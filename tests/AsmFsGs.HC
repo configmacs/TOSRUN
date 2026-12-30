@@ -8,11 +8,11 @@
 //expect: without a register: 1
 //In TempleOS, FS:0 is where the CTask is, and GS:0 the CCPU, and so says the
 //code that its compiler makes for Fs and Gs.  In a Linux process FS has other
-//work, so TOSRUN's assembler makes these addresses in another way.  All
+//work, so TOS's assembler makes these addresses in another way.  All
 //registers and the flags must stay as they were.
 //
 //FS:[x] without a register is relative to RIP in TempleOS, so it is not Fs
-//there, but anything.  In TOSRUN it is Fs.
+//there, but anything.  In TOS it is Fs.
 asm {
 _FS_T1::
 	XOR	RAX,RAX

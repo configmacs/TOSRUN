@@ -1,7 +1,7 @@
 /* hostsym.c --- names for host (C) code addresses.
  *
  * TempleOS names a code address with FunSegFind(): the function symbol at
- * or below it.  Much of the TOSRUN kernel is C, so return addresses on a
+ * or below it.  Much of the TOS kernel is C, so return addresses on a
  * task's stack are often host code, and "the nearest exported symbol
  * below" names them wrongly: a static helper borrows the name of whatever
  * exported function the linker put before it.  The binary is not
@@ -12,7 +12,7 @@
  * Stack walks use this too: TempleOS sees a C function that HolyC calls
  * through a thunk as one frame, and does not see C helpers it has no name
  * for (frames_visible()). */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include <elf.h>
 

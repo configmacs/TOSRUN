@@ -1,7 +1,7 @@
-/* link.h --- shared by the parts of tosrun -o's linker: link.c, linkdata.c. */
+/* link.h --- shared by the parts of tos -o's linker: link.c, linkdata.c. */
 #ifndef HOST_LINK_H
 #define HOST_LINK_H
-#include "../tosrun.h"
+#include "../tos.h"
 #include "../hc/obj.h"
 #include <elf.h>
 

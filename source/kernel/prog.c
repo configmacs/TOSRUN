@@ -1,8 +1,8 @@
 /* prog.c --- programs from the host, and the terminals they run in.
  *
- * A job is what one command gives TOSRUN to run, HolyC files and code:
- * tosrun FILE.HC, or tosrun --to ID -e CODE for a TOSRUN that runs already.  It
- * runs in the main terminal: that of the programs TOSRUN started with, or
+ * A job is what one command gives TOS to run, HolyC files and code:
+ * tos FILE.HC, or tos --to ID -e CODE for a TOS that runs already.  It
+ * runs in the main terminal: that of the programs TOS started with, or
  * else the one that has the focus when the first job comes.  So a job
  * finds what the ones before it defined.  When the main terminal is busy
  * (a program runs there, or somebody types), a job gets a terminal of
@@ -168,13 +168,13 @@ static Bool run_file(HostJob *j, const char *file) {
   Bool err = FALSE;
   U8 *name = NULL, *text = host_text_get(file, &size);
   if (!text && errno != ENOENT && errno != ENOTDIR) {
-    job_say(j, errno == EISDIR ? "tosrun: can't read %s: %s; to use a folder, --mount it" : "tosrun: can't read %s: %s", file,
+    job_say(j, errno == EISDIR ? "tos: can't read %s: %s; to use a folder, --mount it" : "tos: can't read %s: %s", file,
             strerror(errno));
     return FALSE;
   }
   if (text) name = drive_name(file);
   if (!text && !(name = find_on_drives(file))) {
-    job_say(j, "tosrun: no file %s%s", file, "");
+    job_say(j, "tos: no file %s%s", file, "");
     return FALSE;
   }
   U8 *dir = StrNew(name ? name : (U8 *)"", NULL), *buf = NULL;
@@ -261,17 +261,17 @@ Bool job_waits(HostJob *j, char *why, size_t max) {
   if (__atomic_load_n(&j->begun, __ATOMIC_ACQUIRE)) return FALSE;
   char name[TASK_NAME_LEN + 1] = "a program";
   const double secs = cpu0_stuck();
-  CTask *const d = dbg_task(), *t = d ? d : tosrun_cpu_task[0];
+  CTask *const d = dbg_task(), *t = d ? d : tos_cpu_task[0];
   if ((secs > 1 || d) && t && in_mem((U64)t, sizeof *t)) {
     int n = 0;
     for (; n < TASK_NAME_LEN && t->task_name[n] > ' ' - 1 && t->task_name[n] < 0x7F; n++) name[n] = (char)t->task_name[n];
     name[n] = 0;
   }
   if (d)
-    snprintf(why, max, "%s is in the debugger, and all others wait; G; ends that: tosrun --to %s --type '{CTRL+ALT+c}G;{ENTER}'", name, remote_id());
+    snprintf(why, max, "%s is in the debugger, and all others wait; G; ends that: tos --to %s --type '{CTRL+ALT+c}G;{ENTER}'", name, remote_id());
   else if (secs > 1) {
     const char key = break_time(t) > tS() - secs ? 'x' : 'c';     /* it has caught that, and goes on */
-    snprintf(why, max, "%s keeps TempleOS to itself; <CTRL-ALT-%c> ends that: tosrun --to %s --type '{CTRL+ALT+%c}'", name, key, remote_id(), key);
+    snprintf(why, max, "%s keeps TempleOS to itself; <CTRL-ALT-%c> ends that: tos --to %s --type '{CTRL+ALT+%c}'", name, key, remote_id(), key);
   } else
     snprintf(why, max, "TempleOS is busy");
   return TRUE;
@@ -572,7 +572,7 @@ static void winmgr_late(void) {
   }
   if (cnts.jiffies < since + 5 * JIFFY_FREQ) return;
   since = cnts.jiffies;
-  host_log("tosrun: %s: the window manager waits for something in its window: it goes on without", at->task_name);
+  host_log("tos: %s: the window manager waits for something in its window: it goes on without", at->task_name);
   ctrls_threw();
   w->rip = (I64)C2HC(Break, "", 'v');
   w->wake_jiffy = 0;
@@ -591,10 +591,10 @@ static void winmgr_check(void) {
   if (!f) return;
   sys_task_being_scrn_updated = NULL;
   sys_winmgr_task = Spawn(f->exe_addr, NULL, (U8 *)"Window Mgr", -1, adam_task, 0, 1 << JOBf_ADD_TO_QUE);
-  host_log("tosrun: the window manager ended: there is a new one");
+  host_log("tos: the window manager ended: there is a new one");
 }
 
-/* No memory for a terminal, say.  When TOSRUN has just started no program is there that could give some back. */
+/* No memory for a terminal, say.  When TOS has just started no program is there that could give some back. */
 #define JOB_PATIENCE(j) (((j)->first ? 3 : 30) * JIFFY_FREQ)
 
 static CTask *busy;                /* who is in prog_poll(), and where on its stack */
@@ -663,7 +663,7 @@ void prog_poll(void) {
       place_next = cnts.jiffies + JIFFY_FREQ / 5;
     } KEND
     if (!ok && cnts.jiffies > j->since + JOB_PATIENCE(j)) {
-      host_log("tosrun: %s did not begin: %s", (char *)job_name(j), threw == CH8("OutMem") ? "there is not enough memory" : "it found no terminal");
+      host_log("tos: %s did not begin: %s", (char *)job_name(j), threw == CH8("OutMem") ? "there is not enough memory" : "it found no terminal");
       j->status = 1;
       j->over(j);
       ok = TRUE;

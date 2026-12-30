@@ -56,7 +56,7 @@ Chk("662E93","XCHG\tU16 AX,U16 BX\n");
 Chk("4A87EA","XCHG\tU64 RBP,U64 RDX\n");
 Chk("146B","ADC\tU8 AL,U8 6B\n");
 Chk("42697EDF1BB92634","IMUL2\tU32 DF[RSI],I32 3426B91B\n");
-//SSE2, which TOSRUN's compiler calculates F64s with
+//SSE2, which TOS's compiler calculates F64s with
 Chk("F20F1045F8","MOVSD\tXMM0,U64 F8[RBP]\n");
 Chk("F2440F114D10","MOVSD\tU64 10[RBP],XMM9\n");
 Chk("F2420F1104F3","MOVSD\tU64 [RBX+R14*8],XMM0\n");

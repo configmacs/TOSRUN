@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""tests/cli.py --- tests of the tosrun command: its options, drives, patches,
+"""tests/cli.py --- tests of the tos command: its options, drives, patches,
 steps and instances.
 
     tests/cli.py [-j N] [-v] [NAME ...]
 
 Each test_NAME() below runs in a folder of its own, which is its home folder,
-too: there goes the C: of a TOSRUN without --root, not to yours.  The sockets of
-the TOSRUN instances it starts have a folder of their own as well, so that it
+too: there goes the C: of a TOS without --root, not to yours.  The sockets of
+the TOS instances it starts have a folder of their own as well, so that it
 does not see the ones you use.
 """
 import ctypes
@@ -26,22 +26,22 @@ import traceback
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
-from scratch import Drives, ROOT, TOSRUN
+from scratch import Drives, ROOT, TOS
 
 DRIVES = None
 
 
 class Box:
-    """A test's folder, and tosrun commands run in it."""
+    """A test's folder, and tos commands run in it."""
 
     def __init__(self, name):
-        self.dir = tempfile.mkdtemp(prefix='tosrun-cli-')
-        # Not in $TMPDIR: where a folder can't be private (NTFS) or its path is long, TOSRUN
+        self.dir = tempfile.mkdtemp(prefix='tos-cli-')
+        # Not in $TMPDIR: where a folder can't be private (NTFS) or its path is long, TOS
         # would take the folder of the instances you use, and end() would kill those.
-        self.sockets = tempfile.mkdtemp(prefix='tosrun-run-', dir='/tmp')
+        self.sockets = tempfile.mkdtemp(prefix='tos-run-', dir='/tmp')
         os.symlink(self.sockets, os.path.join(self.dir, 'run'))
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in ('DISPLAY', 'WAYLAND_DISPLAY', 'SDL_VIDEODRIVER', 'TOSRUN_ROOT', 'XDG_DATA_HOME')}
+                    if k not in ('DISPLAY', 'WAYLAND_DISPLAY', 'SDL_VIDEODRIVER', 'TOS_ROOT', 'XDG_DATA_HOME')}
         self.env['XDG_RUNTIME_DIR'] = self.sockets
         self.env['HOME'] = self.dir
         self.args = DRIVES.args()
@@ -55,12 +55,12 @@ class Box:
             f.write(text)
         return name
 
-    def popen(self, *args, root=True, env=None, prog=TOSRUN, **kw):
+    def popen(self, *args, root=True, env=None, prog=TOS, **kw):
         return subprocess.Popen([prog] + (self.args if root else []) + list(args), cwd=self.dir,
                                 env=dict(self.env, **(env or {})), stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
 
-    def tosrun(self, *args, input='', rc=0, secs=30, root=True, env=None, prog=TOSRUN):
+    def tos(self, *args, input='', rc=0, secs=30, root=True, env=None, prog=TOS):
         """Its (stdout, stderr); rc is the exit status it must have."""
         p = self.popen(*args, root=root, env=env, prog=prog)
         try:
@@ -68,15 +68,15 @@ class Box:
         except subprocess.TimeoutExpired:
             p.kill()
             out, err = p.communicate()
-            raise AssertionError('tosrun %s: no end after %d s\n%s%s' % (' '.join(args), secs, out.decode(), err.decode()))
+            raise AssertionError('tos %s: no end after %d s\n%s%s' % (' '.join(args), secs, out.decode(), err.decode()))
         self.raw, out, err = out, out.decode('utf-8', 'replace'), err.decode('utf-8', 'replace')
         if rc is not None and p.returncode != rc:
-            raise AssertionError('tosrun %s: status %s, not %s\n%s%s' % (' '.join(args), p.returncode, rc, out, err))
+            raise AssertionError('tos %s: status %s, not %s\n%s%s' % (' '.join(args), p.returncode, rc, out, err))
         return out, err
 
     def to(self, id, *args, **kw):
         """The same for a command that goes to an instance: its stdout."""
-        return self.tosrun('--to', id, *args, root=False, **kw)[0]
+        return self.tos('--to', id, *args, root=False, **kw)[0]
 
     def reads(self, id, want):
         """Until the instance's text has want in it: the text."""
@@ -88,7 +88,7 @@ class Box:
 
     def running(self):
         """{ID: PID}, as --list has it."""
-        lines = self.tosrun('--list', root=False)[0].splitlines()[1:]
+        lines = self.tos('--list', root=False)[0].splitlines()[1:]
         return {l.split()[0]: int(l.split()[1]) for l in lines}
 
     def end(self):
@@ -144,33 +144,33 @@ def png_pixels(name):
 
 def test_status(b):
     """exit status, and where text and messages go"""
-    out, err = b.tosrun('-e', 'Print("hi\\n");')
+    out, err = b.tos('-e', 'Print("hi\\n");')
     assert out == 'hi\n', out
-    has(b.tosrun('-e', "throw('Oops');", rc=1)[0], 'Except:Oops')
-    has(b.tosrun('-e', 'I64 x=;', rc=1)[0], 'ERROR')
-    has(b.tosrun('nofile.HC', rc=1)[1], 'no file nofile.HC')
-    has(b.tosrun('.', rc=1)[1], '--mount')
-    assert b.tosrun('-e', 'Print("a");', '-e', 'Print("b");')[0] == 'ab'
-    out, _ = b.tosrun('-e', 'throw(1);', rc=1)
+    has(b.tos('-e', "throw('Oops');", rc=1)[0], 'Except:Oops')
+    has(b.tos('-e', 'I64 x=;', rc=1)[0], 'ERROR')
+    has(b.tos('nofile.HC', rc=1)[1], 'no file nofile.HC')
+    has(b.tos('.', rc=1)[1], '--mount')
+    assert b.tos('-e', 'Print("a");', '-e', 'Print("b");')[0] == 'ab'
+    out, _ = b.tos('-e', 'throw(1);', rc=1)
     has(out, 'Except:1:')
 
 
 def test_unattended(b):
     """a fault with nobody there ends the program, not in the debugger"""
     t = time.time()
-    out, _ = b.tosrun('-e', 'I64 *p=0x10;Print("a\\n");*p=1;Print("b\\n");', rc=1)
+    out, _ = b.tos('-e', 'I64 *p=0x10;Print("a\\n");*p=1;Print("b\\n");', rc=1)
     has(out, 'Page Fault')
     has(out, 'Except:Fault')
     assert out.count('Fault Addr') == 1, out
     assert '\nb\n' not in out, out
-    has(b.tosrun('-e', 'U0 T(I64){I64 *p=0x10;*p=1;}Spawn(&T);Sleep(200);Print("on\\n");')[0], '\non\n')
+    has(b.tos('-e', 'U0 T(I64){I64 *p=0x10;*p=1;}Spawn(&T);Sleep(200);Print("on\\n");')[0], '\non\n')
     assert time.time() - t < 8
 
 
 def test_stdin(b):
     """- is HolyC from stdin"""
-    assert b.tosrun('-', input='Print("%d\\n",\n6*7);\n')[0] == '42\n'
-    assert b.tosrun('-e', '-', input='Print("x");')[0] == 'x'
+    assert b.tos('-', input='Print("%d\\n",\n6*7);\n')[0] == '42\n'
+    assert b.tos('-e', '-', input='Print("x");')[0] == 'x'
 
 
 def test_stdout(b):
@@ -191,7 +191,7 @@ def test_stdout(b):
     p.stdout.close()
     assert p.wait(5) in (-signal.SIGPIPE, 128 + signal.SIGPIPE), p.returncode
     with open('/dev/full', 'w') as f:
-        r = subprocess.run([TOSRUN] + b.args + ['-e', '"x\\n";'], stdout=f, stderr=subprocess.PIPE, env=b.env, timeout=20)
+        r = subprocess.run([TOS] + b.args + ['-e', '"x\\n";'], stdout=f, stderr=subprocess.PIPE, env=b.env, timeout=20)
     assert r.returncode == 1 and b'No space' in r.stderr, r
 
 
@@ -225,22 +225,22 @@ def test_nonblocking(b):
     """a stdin and a stdout that don't block, as whoever shares them can make them"""
     b.write('Much.HC', 'I64 i;\nfor (i=0;i<40000;i++) "line %d of a text that goes on and on\\n",i;\n')
     want = ''.join('line %d of a text that goes on and on\n' % i for i in range(40000))
-    b.tosrun('-o', 'much', 'Much.HC')
-    for cmd in [TOSRUN] + b.args + ['Much.HC'], [b.path('much')]:
+    b.tos('-o', 'much', 'Much.HC')
+    for cmd in [TOS] + b.args + ['Much.HC'], [b.path('much')]:
         rc, out = slow_pipe(b, *cmd)
         assert rc == 0 and out == want, (cmd[0], rc, len(out), len(want))
     b.write('Ask.HC', 'U8 *s=GetStr;\n"<%s>\\n",s;\n')
-    b.tosrun('-o', 'ask', 'Ask.HC')
+    b.tos('-o', 'ask', 'Ask.HC')
     rc, out = slow_pipe(b, b.path('ask'), input=b'late\n')
     assert rc == 0 and '<late>' in out, (rc, out)
 
 
 def test_cpus(b):
-    """as many CPUs as TOSRUN may use"""
+    """as many CPUs as TOS may use"""
     some = sorted(os.sched_getaffinity(0))[:3]
     b.write('N.HC', '"%d CPUs\\n",mp_cnt;\n')
-    b.tosrun('-o', 'n', 'N.HC')
-    for cmd in [TOSRUN] + b.args + ['N.HC'], [b.path('n')]:
+    b.tos('-o', 'n', 'N.HC')
+    for cmd in [TOS] + b.args + ['N.HC'], [b.path('n')]:
         p = subprocess.run(cmd, cwd=b.dir, env=b.env, capture_output=True, timeout=20,
                            preexec_fn=lambda: os.sched_setaffinity(0, some))
         assert p.stdout == b'%d CPUs\n' % len(some), p
@@ -248,7 +248,7 @@ def test_cpus(b):
 
 def test_options(b):
     """--help, and what is wrong with a command line"""
-    out, _ = b.tosrun('--help')
+    out, _ = b.tos('--help')
     for o in ('--mount', '--background', '--to ID', '--no-patch'):
         has(out, o)
     for args, want in ((['--nonsense'], 'no option --nonsense'),
@@ -280,17 +280,17 @@ def test_options(b):
                        (['--factory-reset', '--full', '--light'], 'one or the other'),
                        (['--image', 'TempleOS.IMG'], 'no option --image'),
                        (['--lite'], 'no option --lite'),
-                       (['-o', 'tosrun', '-e', '1;'], 'choose another name'),
-                       (['-o', b.path('p/tosrun'), '-e', '1;'], 'choose another name'),
+                       (['-o', 'tos', '-e', '1;'], 'choose another name'),
+                       (['-o', b.path('p/tos'), '-e', '1;'], 'choose another name'),
                        (['--background', '--screen'], 'ask for it afterwards')):
-        has(b.tosrun(*args, rc=1)[1], want)
-    for args, want in ((['--to', 'x', '--boot', 'D'], 'is for a TOSRUN that starts'),
-                       (['--to', 'x', '--b-size', '1G'], 'is for a TOSRUN that starts'),
-                       (['--to', 'x', '--light'], 'is for a TOSRUN that starts'),
-                       (['--list', '--type', 'x'], 'in which TOSRUN'),
-                       (['--to', 'nobody', '-e', '1;'], 'no TOSRUN with the ID nobody'),
-                       (['--close', 'nobody'], 'no TOSRUN with the ID nobody')):
-        has(b.tosrun(*args, rc=1, root=False)[1], want)
+        has(b.tos(*args, rc=1)[1], want)
+    for args, want in ((['--to', 'x', '--boot', 'D'], 'is for a TOS that starts'),
+                       (['--to', 'x', '--b-size', '1G'], 'is for a TOS that starts'),
+                       (['--to', 'x', '--light'], 'is for a TOS that starts'),
+                       (['--list', '--type', 'x'], 'in which TOS'),
+                       (['--to', 'nobody', '-e', '1;'], 'no TOS with the ID nobody'),
+                       (['--close', 'nobody'], 'no TOS with the ID nobody')):
+        has(b.tos(*args, rc=1, root=False)[1], want)
 
 
 # ------------------------------------------------------------ drives
@@ -302,23 +302,23 @@ def test_mount(b):
     b.write('p/Lib.HC', 'U0 Hello(U8 *d){Print("in %s at %s\\n",d,DirCur);}\n')
     b.write('p/sub/More.HC', 'U0 More(){Print("more\\n");}\n')
     os.mkdir(b.path('empty'))
-    assert b.tosrun('--mount', 'p', 'p/Main.HC')[0] == 'in D:/ at D:/\nmore\n'
-    assert b.tosrun('--mount', 'p', 'Main.HC')[0] == 'in D:/ at D:/\nmore\n'
-    assert b.tosrun('--mount', 'L:p', '-m', 'empty', 'p/Main.HC')[0] == 'in L:/ at L:/\nmore\n'
-    out, _ = b.tosrun('--mount', 'empty', '-e', 'Dir("*");FileWrite("New.TXT","text",4);DirMk("D");Dir("*");')
+    assert b.tos('--mount', 'p', 'p/Main.HC')[0] == 'in D:/ at D:/\nmore\n'
+    assert b.tos('--mount', 'p', 'Main.HC')[0] == 'in D:/ at D:/\nmore\n'
+    assert b.tos('--mount', 'L:p', '-m', 'empty', 'p/Main.HC')[0] == 'in L:/ at L:/\nmore\n'
+    out, _ = b.tos('--mount', 'empty', '-e', 'Dir("*");FileWrite("New.TXT","text",4);DirMk("D");Dir("*");')
     has(out, 'New.TXT')
     assert out.index('New.TXT') > out.index('Directory of D:/'), out
     with open(b.path('empty/New.TXT')) as f:
         assert f.read() == 'text'
     assert os.path.isdir(b.path('empty/D'))
-    has(b.tosrun('--mount', 'p', '--mount', 'empty', '-e', 'Dir("E:/*");')[0], 'New.TXT')
+    has(b.tos('--mount', 'p', '--mount', 'empty', '-e', 'Dir("E:/*");')[0], 'New.TXT')
     # A program whose own name TempleOS can't have runs there too.
     for name in ('p/A_name_of_more_than_thirty-seven_characters.HC', 'p/A+b=c.HC'):
         b.write(name, '#include "Lib"\nHello("no folder");\n')
-        assert b.tosrun('--mount', 'p', name)[0] == 'in no folder at D:/\n'
-        b.tosrun('--mount', 'p', '-o', 'odd', name)
+        assert b.tos('--mount', 'p', name)[0] == 'in no folder at D:/\n'
+        b.tos('--mount', 'p', '-o', 'odd', name)
         assert run(b, 'odd')[0] == 'in no folder at D:/\n'
-    out = b.tosrun('--mount', 'p', '-e', 'Dir("D:/*");')[0]
+    out = b.tos('--mount', 'p', '-e', 'Dir("D:/*");')[0]
     assert 'Lib.HC' in out and 'A_name' not in out and 'A+b' not in out, out
 
 
@@ -333,7 +333,7 @@ def test_host_files(b):
     os.symlink('..', b.path('p/sub/up'))
     os.symlink('.', b.path('p/sub/self'))
     os.symlink('../out', b.path('p/link'))
-    out, _ = b.tosrun('--mount', 'p', '-e', 'Dir("D:/*");"read %d\\n",FileRead("D:/Pipe.TXT")!=NULL;'
+    out, _ = b.tos('--mount', 'p', '-e', 'Dir("D:/*");"read %d\\n",FileRead("D:/Pipe.TXT")!=NULL;'
                    'F("needle","D:/*");"files %d\\n",LinkedLstCnt(FilesFind("D:/*",FUF_RECURSE|FUF_FLATTEN_TREE));')
     has(out, 'read 0')
     has(out, 'Top.TXT')
@@ -343,17 +343,17 @@ def test_host_files(b):
         assert name not in out.split('&FileRead')[0], out
     assert out.count('up/sub') == 0, out
     # what a link leads to stays
-    b.tosrun('--mount', 'p', '-e', 'DelTree("D:/sub");')
+    b.tos('--mount', 'p', '-e', 'DelTree("D:/sub");')
     assert sorted(os.listdir(b.path('p'))) == ['Broken.TXT', 'Pipe.TXT', 'Top.TXT', 'Zero.TXT', 'link']
-    b.tosrun('--mount', 'p', '-e', 'DirMk("D:/d");')
+    b.tos('--mount', 'p', '-e', 'DirMk("D:/d");')
     os.symlink('../../out', b.path('p/d/link'))
-    b.tosrun('--mount', 'p', '-e', 'DelTree("D:/d");DelTree("D:/link");')
+    b.tos('--mount', 'p', '-e', 'DelTree("D:/d");DelTree("D:/link");')
     assert sorted(os.listdir(b.path('p'))) == ['Broken.TXT', 'Pipe.TXT', 'Top.TXT', 'Zero.TXT']
     with open(b.path('out/deep/Keep.TXT')) as f:
         assert f.read() == 'needle out\n'
     # no room for the new: the old stays
     big = 'U8 *a=CAlloc(100000);FileWrite("D:/Top.TXT",a,100000);FileWrite("D:/New.TXT",a,100000);"on\\n";'
-    p = subprocess.run(['bash', '-c', 'ulimit -f 20; exec "$@"', '-', TOSRUN] + b.args + ['--mount', 'p', '-e', big],
+    p = subprocess.run(['bash', '-c', 'ulimit -f 20; exec "$@"', '-', TOS] + b.args + ['--mount', 'p', '-e', big],
                        cwd=b.dir, env=b.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        timeout=30)
     out = p.stdout.decode()
@@ -369,13 +369,13 @@ def test_single(b):
     """one file, without a mount"""
     b.write('p/One.HC', 'Print("one, %s\\n",DirCur);\n')
     b.write('p/Two.HC', '#include "Other"\n')
-    assert b.tosrun('p/One.HC')[0] == 'one, C:/Home\n'
-    has(b.tosrun('p/Two.HC', rc=1)[1], '--mount the folder')
+    assert b.tos('p/One.HC')[0] == 'one, C:/Home\n'
+    has(b.tos('p/Two.HC', rc=1)[1], '--mount the folder')
     # TempleOS's own files: compressed, with pictures after the text.
     b.write('p/Out.HC', 'Copy("::/Demo/Graphics/SpritePlot.HC.Z","D:/Plot.HC.Z");Copy("D:/Plot.HC.Z","D:/Plot.HC");')
-    b.tosrun('--mount', 'p', 'p/Out.HC')
+    b.tos('--mount', 'p', 'p/Out.HC')
     for f in 'p/Plot.HC', 'p/Plot.HC.Z':
-        has(b.tosrun(f, '--type', ' ')[0], 'Image size:167')
+        has(b.tos(f, '--type', ' ')[0], 'Image size:167')
     # A $ that starts no DolDoc command is a dollar.
     b.write('p/Dol.HC', r'''//$BK,1$x$BK,0$ ^.*$
 $TX,"\"text\n\";"$
@@ -383,17 +383,17 @@ $TX,"\"text\n\";"$
 U8 *a="$5, $LK 6$",*b="$LK,\"T\",A=\"FI:x\"$"; //$FG
 "%d %d\n",StrLen(a),StrLen(b);
 ''')
-    assert b.tosrun('p/Dol.HC')[0] == b.tosrun('--mount', 'p', 'p/Dol.HC')[0] == 'text\n36 36\n10 17\n'
+    assert b.tos('p/Dol.HC')[0] == b.tos('--mount', 'p', 'p/Dol.HC')[0] == 'text\n36 36\n10 17\n'
     # What a wrong line holds is shown, and does nothing (^D: File Manager).
     b.write('p/Bin.HC', 'I64 x\4\1\2=;\n')
-    has(b.tosrun('p/Bin.HC', rc=1, secs=10)[0], 'I64 x...=;')
+    has(b.tos('p/Bin.HC', rc=1, secs=10)[0], 'I64 x...=;')
 
 
 # ------------------------------------------------------------ -o
 
 
 def run(b, name, *args, input='', rc=0, secs=20, env=None):
-    """The program NAME that tosrun -o made: its (stdout, stderr)."""
+    """The program NAME that tos -o made: its (stdout, stderr)."""
     p = subprocess.run([b.path(name)] + list(args), cwd=b.dir, env=dict(b.env, HOME=b.dir, **(env or {})),
                        input=input.encode(), capture_output=True, timeout=secs)
     out, err = p.stdout.decode('utf-8', 'replace'), p.stderr.decode('utf-8', 'replace')
@@ -406,35 +406,35 @@ def test_program(b):
     """-o: a small program that needs nothing"""
     b.write('p/Hi.HC', '#include "Lib"\nU0 Main() {I64 i; for (i=0;i<3;i++) Hello(i);}\nMain;\n')
     b.write('p/Lib.HC', 'U0 Hello(I64 i) {"hi %d\\n",i;}\n')
-    b.tosrun('--mount', 'p', '-o', 'hi', 'p/Hi.HC')
+    b.tos('--mount', 'p', '-o', 'hi', 'p/Hi.HC')
     assert run(b, 'hi') == ('hi 0\nhi 1\nhi 2\n', '')
     assert os.path.getsize(b.path('hi')) < 200000, os.path.getsize(b.path('hi'))
     with open(b.path('hi'), 'rb') as f:
         data = f.read()
     assert data[:4] == b'\x7fELF' and b'ld-linux' not in data, 'it needs shared libraries'
     # It is the same file each time, and one that runs can be replaced.
-    b.tosrun('--mount', 'p', '-o', 'hi', 'p/Hi.HC')
+    b.tos('--mount', 'p', '-o', 'hi', 'p/Hi.HC')
     with open(b.path('hi'), 'rb') as f:
         assert f.read() == data
     # No program after an error, and what stands there stays.
     b.write('p/Bad.HC', '"x\\n";\nI64 a=;\n')
-    has(b.tosrun('-o', 'hi', 'p/Bad.HC', rc=1)[0], 'ERROR')
+    has(b.tos('-o', 'hi', 'p/Bad.HC', rc=1)[0], 'ERROR')
     assert run(b, 'hi')[0].startswith('hi 0')
-    has(b.tosrun('-o', 'x', rc=1)[1], '-o')
+    has(b.tos('-o', 'x', rc=1)[1], '-o')
     b.write('p/Throw.HC', '"a\\n";\nthrow(\'Oops\');\n"b\\n";\n')
-    b.tosrun('-o', 'thr', 'p/Throw.HC')
+    b.tos('-o', 'thr', 'p/Throw.HC')
     out, _ = run(b, 'thr', rc=1)
     has(out, 'Except:Oops')
     assert '\nb\n' not in out, out
     b.write('p/Throw2.HC', "U0 A() {throw('A');}\nU0 B() {A;}\nU0 C() {Free(MAlloc(1<<50));}\n"
             "try B; catch PutExcept;\ntry C; catch PutExcept;\n")
-    b.tosrun('-o', 'thr2', 'p/Throw2.HC')
+    b.tos('-o', 'thr2', 'p/Throw2.HC')
     out, _ = run(b, 'thr2')
     has(out, 'Except:A:&A+')
     has(out, ':&B+')
     has(out, 'Except:OutMem:&C+')
     b.write('p/Fault.HC', 'U0 F() {I64 *p=0x10; *p=1;}\n"a\\n";\nF;\n"b\\n";\n')
-    b.tosrun('-o', 'fault', 'p/Fault.HC')
+    b.tos('-o', 'fault', 'p/Fault.HC')
     out, _ = run(b, 'fault', rc=1)
     has(out, 'Page Fault')
     assert '\nb\n' not in out, out
@@ -443,14 +443,14 @@ def test_program(b):
 def test_program_input(b):
     """-o: input from a pipe, and its end"""
     b.write('Ask.HC', 'U8 *s=GetStr("Name:");\n"<%s>\\n",s;\nI64 n=GetI64("N:",7);\n"%d %5.2f\\n",n,GetF64("F:",1.0);\n')
-    b.tosrun('-o', 'ask', 'Ask.HC')
+    b.tos('-o', 'ask', 'Ask.HC')
     has(run(b, 'ask', input='Ann\n42\n2.25\n')[0], '<Ann>')
     has(run(b, 'ask', input='Ann\n42\n2.25\n')[0], '42  2.25')
     out, _ = run(b, 'ask', input='Ann\n')
     has(out, '<Ann>')
     assert os.path.getsize(b.path('ask')) < 400000, os.path.getsize(b.path('ask'))
     b.write('Keys.HC', 'I64 ch;\nwhile ((ch=GetChar(,FALSE))!=\'q\') "[%c]",ch;\n"\\nbye\\n";\n')
-    b.tosrun('-o', 'keys', 'Keys.HC')
+    b.tos('-o', 'keys', 'Keys.HC')
     has(run(b, 'keys', input='abq')[0], '[a][b]')
     has(run(b, 'keys', input='abq')[0], 'bye')
     assert 'bye' not in run(b, 'keys', input='ab')[0]
@@ -472,8 +472,8 @@ U8 *text=MStrPrint("%d",n);
 "%d %d %d %d %s %d\\n",sizeof(grid),sizeof(arr),made,Sum,text,then>=0;
 "%s\\n",__DIR__;
 ''')
-    b.tosrun('-o', 'v', 'V.HC')
-    out = b.tosrun('V.HC')[0]
+    b.tos('-o', 'v', 'V.HC')
+    out = b.tos('V.HC')[0]
     assert out.startswith('56 88 36 42 5 1\n'), out
     assert run(b, 'v')[0] == out
     # What a size is calculated by may compile a lot itself: the program doesn't do it again.
@@ -482,11 +482,11 @@ I64 a=Many;
 U8 room[a];
 "%d %d\\n",a,sizeof(room);
 """)
-    b.tosrun('-o', 'many', 'Many.HC')
+    b.tos('-o', 'many', 'Many.HC')
     assert run(b, 'many')[0] == '3500 3500\n', run(b, 'many')
     assert os.path.getsize(b.path('many')) < 200000, os.path.getsize(b.path('many'))
     b.write('Ask.HC', 'I64 n=GetI64("How many:",3);\nU8 a[n];\n')
-    has(b.tosrun('-o', 'x', 'Ask.HC', rc=1)[0], "can't ask the user for 'n'")
+    has(b.tos('-o', 'x', 'Ask.HC', rc=1)[0], "can't ask the user for 'n'")
     assert not os.path.exists(b.path('x'))
 
 
@@ -494,8 +494,8 @@ def test_program_module(b):
     """-o: FS: and GS: in the program's asm; and Cmp() and Load() in its #exe{}, and not in itself"""
     with open(os.path.join(ROOT, 'tests', 'AsmFsGs.HC')) as f:
         b.write('Asm.HC', f.read())
-    b.tosrun('-o', 'asm', 'Asm.HC')
-    out = b.tosrun('Asm.HC')[0]
+    b.tos('-o', 'asm', 'Asm.HC')
+    out = b.tos('Asm.HC')[0]
     has(out, 'without a register: 1')
     assert run(b, 'asm')[0] == out
     b.write('Mod.HC', '''#exe {
@@ -513,7 +513,7 @@ def test_program_module(b):
 "%d %d %d\\n",errs,loaded,tri;
 "%d\\n",Cmp("Mod.HC");
 ''')
-    has(b.tosrun('-o', 'mod', 'Mod.HC')[0], 'in the module: 55')
+    has(b.tos('-o', 'mod', 'Mod.HC')[0], 'in the module: 55')
     out = run(b, 'mod')[0]
     assert out.startswith('0 1 10\n'), out
     has(out, "Cmp: this program can't write .BIN files")
@@ -552,7 +552,7 @@ g=K(FIVE);
 Echo(OFF);
 "\\n8 is %d\\n",g;
 ''')
-    out = re.sub(r'(?m)^tosrun: .*\n', '', b.tosrun('T.HC')[0])
+    out = re.sub(r'(?m)^tos: .*\n', '', b.tos('T.HC')[0])
     parts = re.split(r'(?m)^[1-5]\n', out)
     assert len(parts) == 6, out
     for i, (part, there) in enumerate(zip(parts, ([], ['5A52', 'RET1'], [], ['5A54', 'RET'], ['5A55', '5A56', 'RET'], []))):
@@ -585,18 +585,18 @@ U0 Main(I64 *p) {
 Main(8);
 "not here\\n";
 ''')
-    b.tosrun('-o', 'f', 'F.HC')
+    b.tos('-o', 'f', 'F.HC')
     out, _ = run(b, 'f', rc=1)
     has(out, 'Divide Error')
     has(out, 'caught\non\n')
     has(out, 'Page Fault')
     has(out, 'Except:Fault:&Main+')                  # the function that faulted, or threw, comes first
     assert 'not here' not in out, out
-    b.tosrun('-o', 'stk', os.path.join(ROOT, 'tests', 'BadStk.HC'))        # labels of asm in text, and bad stacks
+    b.tos('-o', 'stk', os.path.join(ROOT, 'tests', 'BadStk.HC'))        # labels of asm in text, and bad stacks
     out, _ = run(b, 'stk')
     has(out, 'loop on a heap block: fine\n')
     has(out, 'CLI, RSP in the VGA: Fault\n2 interrupts\nstill here\n')
-    b.tosrun('-o', 'top', os.path.join(ROOT, 'tests', 'StkTop.HC'))        # past the top of a stack, over the frames of a try
+    b.tos('-o', 'top', os.path.join(ROOT, 'tests', 'StkTop.HC'))        # past the top of a stack, over the frames of a try
     out, _ = run(b, 'top')
     assert out.count('the neighbours live: 8 of 8\n') == 6, out
     has(out, 'a new task: 42\nend\n')
@@ -604,7 +604,7 @@ Main(8);
 
 def test_program_kill(b):
     """-o: a kill waits for the end of a section that has interrupts off"""
-    b.tosrun('-o', 'cli', os.path.join(ROOT, 'tests', 'CliLock.HC'))
+    b.tos('-o', 'cli', os.path.join(ROOT, 'tests', 'CliLock.HC'))
     out, _ = run(b, 'cli')
     has(out, 'left 0 times')
     has(out, 'below 0 times')
@@ -631,7 +631,7 @@ U0 ShowNamed(I64 ch) {
 }
 ShowNamed('g');
 ''')
-    out = b.tosrun('--mount', 'p', '-o', 'read', '--embed', 'p/Big.TXT', 'p/Read.HC')
+    out = b.tos('--mount', 'p', '-o', 'read', '--embed', 'p/Big.TXT', 'p/Read.HC')
     has(''.join(out), 'Data.TXT')
     has(''.join(out), 'Big.TXT')
     os.remove(b.path('p/Data.TXT'))
@@ -644,7 +644,7 @@ ShowNamed('g');
     kept = [os.path.join(d, f) for d, _, fs in os.walk(b.path('.local')) for f in fs]
     assert any('Kept.TXT' in f for f in kept), kept
     b.write('p/Data.TXT', 'from the file\n')
-    b.tosrun('--mount', 'p', '-o', 'none', '--no-embed', 'p/Read.HC')
+    b.tos('--mount', 'p', '-o', 'none', '--no-embed', 'p/Read.HC')
     os.remove(b.path('p/Data.TXT'))
     assert 'from the file' not in run(b, 'none')[0]
     b.write('Reg.HC', '''RegDft("Test/Count","I64 reg_count=0;\\n");
@@ -654,7 +654,7 @@ Count;
 "count %d\\n",reg_count;
 RegWrite("Test/Count","I64 reg_count=%d;\\n",reg_count);
 ''')
-    b.tosrun('-o', 'reg', 'Reg.HC')
+    b.tos('-o', 'reg', 'Reg.HC')
     assert [run(b, 'reg')[0] for _ in range(3)] == ['count 1\n', 'count 2\n', 'count 3\n']
 
 
@@ -854,8 +854,8 @@ U0 AllCPUs()
 Main;
 AllCPUs;
 ''')
-    b.tosrun('-o', 'vga', 'Vga.HC')
-    for start in lambda: b.tosrun('--mount', '.', 'Vga.HC'), lambda: run(b, 'vga'):
+    b.tos('-o', 'vga', 'Vga.HC')
+    for start in lambda: b.tos('--mount', '.', 'Vga.HC'), lambda: run(b, 'vga'):
         out, _ = start()
         has('\n' + out, '\n0 reads were wrong\n0 bytes were wrong\n')
         assert 'slow' not in out, out
@@ -878,7 +878,7 @@ extern Bool HostScrnShot(U8 *name);
 HostScrnShot("Shot.PNG");
 "done\\n";
 ''')
-    b.tosrun('-o', 'draw', 'Draw.HC')
+    b.tos('-o', 'draw', 'Draw.HC')
     out, err = run(b, 'draw')
     has(out, 'done')
     has(err, 'no window')
@@ -1007,7 +1007,7 @@ do {
 } while (a1!='q');
 Sleep(60000);
 """)
-    b.tosrun('-o', 'win', 'Win.HC')
+    b.tos('-o', 'win', 'Win.HC')
     for shm in True, False:
         x = FakeX(shm)
         p = subprocess.Popen([b.path('win')], cwd=b.dir, env=dict(b.env, HOME=b.dir, DISPLAY=':%d' % x.num),
@@ -1058,7 +1058,7 @@ def state(top):
 
 
 def edition(light, disk=os.path.join(ROOT, 'disk')):
-    """The tree() that TOSRUN is to install: disk/lite, with disk/full laid over it if it isn't the light one.  Some folders
+    """The tree() that TOS is to install: disk/lite, with disk/full laid over it if it isn't the light one.  Some folders
     are empty, and git doesn't keep those."""
     res = dict.fromkeys(('Downloads', 'Downloads/Songs', 'Tmp', 'Tmp/ScrnShots'))
     for d in ['lite'] if light else ['lite', 'full']:
@@ -1067,9 +1067,9 @@ def edition(light, disk=os.path.join(ROOT, 'disk')):
 
 
 def is_edition(a, light, disk=os.path.join(ROOT, 'disk')):
-    """Is that what the drive has, not patched and not started yet, and nothing else but TOSRUN's own folder there?"""
+    """Is that what the drive has, not patched and not started yet, and nothing else but TOS's own folder there?"""
     got, want = tree(a), edition(light, disk)
-    assert got.pop('.tosrun', 0) is None, 'no .tosrun in ' + a
+    assert got.pop('.tos', 0) is None, 'no .tos in ' + a
     odd = sorted(n for n in got.keys() | want.keys() if got.get(n, 0) != want.get(n, 0))
     assert not odd, '%s is not the %s edition: %s' % (a, 'light' if light else 'full', odd[:10])
 
@@ -1077,26 +1077,26 @@ def is_edition(a, light, disk=os.path.join(ROOT, 'disk')):
 def test_install(b):
     """--install to a folder, and --boot from it: that makes no C:, but one that is there is mounted"""
     for args, light in (['--light', '--install', 'lite'], True), (['--install', 'new/sys', '--full'], False):
-        out, err = b.tosrun(*args, '--no-patch', root=False)
+        out, err = b.tos(*args, '--no-patch', root=False)
         has(err, 'TempleOS is in ' + args[1 + light])
         is_edition(b.path(args[1 + light]), light)
     b.write('new/sys/Home/Mine.HC', 'Print("mine, %C:, C: is %d\\n",blkdev.boot_drv_let,Let2Drv(\'C\',FALSE)!=NULL);\n')
     mine = ['--boot', 'D', '-e', '#include "::/Home/Mine"', '--mount', 'new/sys']
-    assert b.tosrun(*mine, root=False)[0] == 'mine, D:, C: is 0\n'
-    assert b.tosrun('--mount', 'lite', '--boot', 'D', '-e', '"%d\\n",FileFind("D:/Demo/Print.HC.Z");', root=False)[0] == '0\n'
+    assert b.tos(*mine, root=False)[0] == 'mine, D:, C: is 0\n'
+    assert b.tos('--mount', 'lite', '--boot', 'D', '-e', '"%d\\n",FileFind("D:/Demo/Print.HC.Z");', root=False)[0] == '0\n'
     assert not os.path.exists(b.path('.local'))
-    assert b.tosrun(*mine)[0] == 'mine, D:, C: is 1\n'
-    assert b.tosrun('--mount', 'E:new/sys', '--boot=e', '-e', 'Print("%C\\n",blkdev.boot_drv_let);')[0] == 'E\n'
-    assert b.tosrun('--install', 'one', '--light', '--mount', 'one', '--boot', 'D', '-e', '"up\\n";', root=False)[0] == 'up\n'
+    assert b.tos(*mine)[0] == 'mine, D:, C: is 1\n'
+    assert b.tos('--mount', 'E:new/sys', '--boot=e', '-e', 'Print("%C\\n",blkdev.boot_drv_let);')[0] == 'E\n'
+    assert b.tos('--install', 'one', '--light', '--mount', 'one', '--boot', 'D', '-e', '"up\\n";', root=False)[0] == 'up\n'
     assert not os.path.exists(b.path('.local'))
     b.write('other/Kernel/KMain.HC.Z', 'mine')
-    has(b.tosrun('--install', 'other', rc=1)[1], 'already has other files')
+    has(b.tos('--install', 'other', rc=1)[1], 'already has other files')
     assert tree(b.path('other')) == {'Kernel': None, 'Kernel/KMain.HC.Z': b'mine'}
-    has(b.tosrun('--install', 'new/sys', '--light', '--no-patch', rc=1)[1], 'already has other files')    # those of the full one
+    has(b.tos('--install', 'new/sys', '--light', '--no-patch', rc=1)[1], 'already has other files')    # those of the full one
     for args in ['--light'], ['--factory-reset']:              # C: is not made before all else is found to be right
-        has(b.tosrun('--mount', 'other', '--boot', 'D', *args, rc=1, root=False)[1], 'no TempleOS on D:')
-        has(b.tosrun('--boot', 'D', *args, rc=1, root=False)[1], 'nothing is mounted as D:')
-        has(b.tosrun('--mount', 'nowhere', *args, rc=1, root=False)[1], 'No such file')
+        has(b.tos('--mount', 'other', '--boot', 'D', *args, rc=1, root=False)[1], 'no TempleOS on D:')
+        has(b.tos('--boot', 'D', *args, rc=1, root=False)[1], 'nothing is mounted as D:')
+        has(b.tos('--mount', 'nowhere', *args, rc=1, root=False)[1], 'No such file')
     assert not os.path.exists(b.path('.local'))
 
 
@@ -1104,14 +1104,14 @@ def test_reset(b):
     """--factory-reset installs C: again and keeps the old one"""
     os.mkdir(b.path('root'))
     args = ['--root', 'root']
-    has(b.tosrun(*args, '-e', 'Print("up\\n");', root=False)[0], 'up')
+    has(b.tos(*args, '-e', 'Print("up\\n");', root=False)[0], 'up')
     good = b.path('root/C/Demo/Print.HC.Z')
     with open(good, 'rb') as f:
         data = f.read()
     with open(good, 'wb') as f:
         f.write(b'broken')
     b.write('root/C/Home/Mine.TXT', 'mine')
-    out, err = b.tosrun(*args, '--factory-reset', root=False)
+    out, err = b.tos(*args, '--factory-reset', root=False)
     has(err, 'the old C: is in')
     has(err, 'Home was not carried over')
     with open(good, 'rb') as f:
@@ -1122,38 +1122,38 @@ def test_reset(b):
     assert not os.path.exists(b.path('root/C/Home/Mine.TXT'))
     # Files that TempleOS needs to start are gone: it says so, and what helps.
     os.remove(b.path('root/C/StartOS.HC.Z'))
-    has(b.tosrun(*args, '-e', '1;', rc=1, root=False)[1], '--factory-reset')
+    has(b.tos(*args, '-e', '1;', rc=1, root=False)[1], '--factory-reset')
     # A C: that is a link to a drive which is not there now: nothing takes its place, but a reset, which keeps the link.
     shutil.rmtree(b.path('root/C'))
     os.symlink('/away/C', b.path('root/C'))
-    has(b.tosrun(*args, '-e', '1;', rc=1, root=False)[1], "can't open C:")
-    has(b.tosrun(*args, '--light', rc=1, root=False)[1], 'there is a C: already')
-    b.tosrun(*args, '--factory-reset', '--light', root=False)
+    has(b.tos(*args, '-e', '1;', rc=1, root=False)[1], "can't open C:")
+    has(b.tos(*args, '--light', rc=1, root=False)[1], 'there is a C: already')
+    b.tos(*args, '--factory-reset', '--light', root=False)
     assert os.path.exists(b.path('root/C/StartOS.HC.Z')) and not os.path.islink(b.path('root/C'))
     assert '/away/C' in [os.readlink(b.path('root', n)) for n in os.listdir(b.path('root')) if os.path.islink(b.path('root', n))]
 
 
 def test_editions(b):
     """--light and --full: what is installed where there is no C:, and an error where there is one"""
-    home = b.path('.local/share/tosrun')
+    home = b.path('.local/share/tos')
     look = 'Print("%d\\n",FileFind("C:/Demo/Print.HC.Z"));'
     for name, light in ('light', True), ('full', False):
-        out, err = b.tosrun('--' + name, '-e', look, root=False)
+        out, err = b.tos('--' + name, '-e', look, root=False)
         assert out == '%d\n' % (not light), out
         has(err, 'installing the %s TempleOS as C: (%s/C)' % (name, home))
-        out, err = b.tosrun('-e', look, root=False)                    # the next start uses it
+        out, err = b.tos('-e', look, root=False)                    # the next start uses it
         assert out == '%d\n' % (not light) and 'installing' not in err, (out, err)
         before = state(b.dir)
         for opt in '--light', '--full':
             for more in [], ['-e', '1;'], ['--mount', 'D:.local', '--no-patch']:
-                err = b.tosrun(opt, *more, rc=1, root=False)[1]
+                err = b.tos(opt, *more, rc=1, root=False)[1]
                 has(err, opt + ': there is a C: already (%s/C)' % home)
                 has(err, '--factory-reset')
         assert state(b.dir) == before
         shutil.rmtree(home)
     # A reset installs it where there is none as well, and boots only if there is something to do.
     for args, light, old in ([], False, None), (['--light'], True, False), (['--light'], True, True), (['--full'], False, True):
-        out, err = b.tosrun('--factory-reset', '--no-patch', *args, root=False)
+        out, err = b.tos('--factory-reset', '--no-patch', *args, root=False)
         assert out == ''
         is_edition(home + '/C', light)
         kept = sorted(n for n in os.listdir(home) if n != 'C')
@@ -1166,62 +1166,62 @@ def test_editions(b):
         time.sleep(1)                       # the next one has another name, and comes after this one
     # --install is about its folder: it leaves the C: there as it is, and asks for no other.
     before = state(home)
-    b.tosrun('--install', 'more', '--light', root=False)
+    b.tos('--install', 'more', '--light', root=False)
     assert state(home) == before
     shutil.rmtree(home)
-    assert b.tosrun('--install', 'more2', '--light', '-e', look, root=False)[0] == '1\n'
+    assert b.tos('--install', 'more2', '--light', '-e', look, root=False)[0] == '1\n'
 
 
 def test_first_start(b):
-    """TOSRUNs that start at the same time where there is no C: one makes it, and all use it"""
+    """several that start at the same time where there is no C: one makes it, and all use it"""
     ps = [b.popen('-e', 'Print("%d\\n",FileFind("C:/Demo/Print.HC.Z"));', root=False) for _ in range(4)]
     res = [p.communicate(timeout=60) for p in ps]
     assert [out for out, _ in res] == [b'1\n'] * 4, res
     assert sum(err.count(b'installing') for _, err in res) == 1, res
-    assert os.listdir(b.path('.local/share/tosrun')) == ['C']
+    assert os.listdir(b.path('.local/share/tos')) == ['C']
     # What one left that was killed while it installed does no harm.
-    os.rename(b.path('.local/share/tosrun/C'), b.path('.local/share/tosrun/C.new'))
-    b.write('.local/share/tosrun/C.new/Half.TXT', 'half')
-    b.tosrun('--light', '--factory-reset', '--no-patch', root=False)
-    assert os.listdir(b.path('.local/share/tosrun')) == ['C']
-    is_edition(b.path('.local/share/tosrun/C'), True)
+    os.rename(b.path('.local/share/tos/C'), b.path('.local/share/tos/C.new'))
+    b.write('.local/share/tos/C.new/Half.TXT', 'half')
+    b.tos('--light', '--factory-reset', '--no-patch', root=False)
+    assert os.listdir(b.path('.local/share/tos')) == ['C']
+    is_edition(b.path('.local/share/tos/C'), True)
     # One that can't write all of it, as on a full disk, leaves nothing of it, and the C: that is there stays.
-    p = subprocess.run(['bash', '-c', 'ulimit -f 150; exec "$@"', '-', TOSRUN, '--factory-reset'], cwd=b.dir, env=b.env,
+    p = subprocess.run(['bash', '-c', 'ulimit -f 150; exec "$@"', '-', TOS, '--factory-reset'], cwd=b.dir, env=b.env,
                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     assert p.returncode == 1 and "can't write" in p.stderr and 'File too large' in p.stderr, p
-    assert os.listdir(b.path('.local/share/tosrun')) == ['C']
-    is_edition(b.path('.local/share/tosrun/C'), True)
+    assert os.listdir(b.path('.local/share/tos')) == ['C']
+    is_edition(b.path('.local/share/tos/C'), True)
 
 
-def small_tosrun(b):
-    """A TOSRUN as a system has it, bin/tosrun and share/tosrun in one folder; in /tmp, where files have modes.  Its
+def small_tos(b):
+    """A TOS as a system has it, bin/tos and share/tos in one folder; in /tmp, where files have modes.  Its
     TempleOS is only a few small files: it can be installed, but doesn't start."""
     top = os.path.join(b.sockets, 'usr')
     os.makedirs(top + '/bin')
-    shutil.copy(TOSRUN, top + '/bin/tosrun')
+    shutil.copy(TOS, top + '/bin/tos')
     for name, text in {'lite/StartOS.HC.Z': 'lite', 'lite/Both.TXT': 'lite', 'lite/Doc/Old.TXT': 'lite',
                        'full/Both.TXT': 'full', 'full/Doc/New.TXT': 'full', 'full/Demo/In/New.TXT': 'full'}.items():
-        name = os.path.join(top, 'share/tosrun/disk', name)
+        name = os.path.join(top, 'share/tos/disk', name)
         os.makedirs(os.path.dirname(name), exist_ok=True)
         with open(name, 'w') as f:
             f.write(text)
-    shutil.copytree(os.path.join(ROOT, 'patches'), top + '/share/tosrun/patches')
+    shutil.copytree(os.path.join(ROOT, 'patches'), top + '/share/tos/patches')
     return top
 
 
 def test_places(b):
-    """where C: goes: --root, $TOSRUN_ROOT, $XDG_DATA_HOME if it is a whole path, ~/.local/share; and the folders' modes"""
-    prog = small_tosrun(b) + '/bin/tosrun'
+    """where C: goes: --root, $TOS_ROOT, $XDG_DATA_HOME if it is a whole path, ~/.local/share; and the folders' modes"""
+    prog = small_tos(b) + '/bin/tos'
     home = os.path.join(b.sockets, 'home')
     os.mkdir(home, 0o755)
-    for args, env, want in (([], {}, '.local/share/tosrun'),
-                            ([], {'XDG_DATA_HOME': ''}, '.local/share/tosrun'),
-                            ([], {'XDG_DATA_HOME': 'rel'}, '.local/share/tosrun'),
-                            ([], {'XDG_DATA_HOME': './rel'}, '.local/share/tosrun'),
-                            ([], {'XDG_DATA_HOME': home + '/data/mine'}, 'data/mine/tosrun'),
-                            ([], {'XDG_DATA_HOME': home + '/data', 'TOSRUN_ROOT': home}, ''),
-                            (['--root', b.dir], {'XDG_DATA_HOME': home + '/data', 'TOSRUN_ROOT': home}, None)):
-        err = b.tosrun('--factory-reset', *args, root=False, prog=prog, env=dict(env, HOME=home))[1]
+    for args, env, want in (([], {}, '.local/share/tos'),
+                            ([], {'XDG_DATA_HOME': ''}, '.local/share/tos'),
+                            ([], {'XDG_DATA_HOME': 'rel'}, '.local/share/tos'),
+                            ([], {'XDG_DATA_HOME': './rel'}, '.local/share/tos'),
+                            ([], {'XDG_DATA_HOME': home + '/data/mine'}, 'data/mine/tos'),
+                            ([], {'XDG_DATA_HOME': home + '/data', 'TOS_ROOT': home}, ''),
+                            (['--root', b.dir], {'XDG_DATA_HOME': home + '/data', 'TOS_ROOT': home}, None)):
+        err = b.tos('--factory-reset', *args, root=False, prog=prog, env=dict(env, HOME=home))[1]
         where = b.dir if want is None else os.path.normpath(os.path.join(home, want))
         has(err, 'as C: (%s/C)' % where)
         assert sorted(os.listdir(b.dir)) == (['C', 'run'] if want is None else ['run']), (args, env, os.listdir(b.dir))
@@ -1235,24 +1235,24 @@ def test_places(b):
     os.makedirs(home + '/.local/share')
     os.chmod(home + '/.local', 0o755)
     os.chmod(home + '/.local/share', 0o750)
-    b.tosrun('--factory-reset', root=False, prog=prog, env={'HOME': home})
-    assert [os.stat(home + d).st_mode & 0o777 for d in ('', '/.local', '/.local/share', '/.local/share/tosrun')] == [0o755, 0o755, 0o750, 0o700]
-    # With TOSRUN itself in ~/.local, C: is beside its own files, and neither minds the other.
+    b.tos('--factory-reset', root=False, prog=prog, env={'HOME': home})
+    assert [os.stat(home + d).st_mode & 0o777 for d in ('', '/.local', '/.local/share', '/.local/share/tos')] == [0o755, 0o755, 0o750, 0o700]
+    # With TOS itself in ~/.local, C: is beside its own files, and neither minds the other.
     share = os.path.dirname(os.path.dirname(prog)) + '/share'
     own = state(share)
     for _ in range(2):
-        b.tosrun('--factory-reset', root=False, prog=prog, env={'XDG_DATA_HOME': share})
-    is_edition(share + '/tosrun/C', False, share + '/tosrun/disk')
-    assert {n: s for n, s in state(share).items() if not n.startswith('tosrun/C')} == own
+        b.tos('--factory-reset', root=False, prog=prog, env={'XDG_DATA_HOME': share})
+    is_edition(share + '/tos/C', False, share + '/tos/disk')
+    assert {n: s for n, s in state(share).items() if not n.startswith('tos/C')} == own
     # A second reset in the same second, or on a day that comes twice: the old ones all stay.
     for i in range(60):
-        os.mkdir(home + '/.local/share/tosrun/C.old-' + time.strftime('%Y%m%d-%H%M%S', time.localtime(time.time() + i)))
-    err = b.tosrun('--factory-reset', root=False, prog=prog, env={'HOME': home})[1]
+        os.mkdir(home + '/.local/share/tos/C.old-' + time.strftime('%Y%m%d-%H%M%S', time.localtime(time.time() + i)))
+    err = b.tos('--factory-reset', root=False, prog=prog, env={'HOME': home})[1]
     assert re.search(r'the old C: is in \S*/C\.old-\d{8}-\d{6}-2;', err), err
     # No folder can be made there.
     b.write('file', '')
     for env in {'XDG_DATA_HOME': b.path('file')}, {'HOME': b.path('file')}:
-        err = b.tosrun('--factory-reset', rc=1, root=False, prog=prog, env=env)[1]
+        err = b.tos('--factory-reset', rc=1, root=False, prog=prog, env=env)[1]
         has(err, "can't make the folder " + b.path('file'))
         has(err, '--root DIR')
 
@@ -1261,21 +1261,21 @@ def test_no_home(b):
     """no $HOME: the home folder is that of the user's entry in /etc/passwd; without one, C: needs --root"""
     if not shutil.which('bwrap') or subprocess.run(['bwrap', '--ro-bind', '/', '/', 'true'], stderr=subprocess.DEVNULL).returncode:
         return
-    prog = small_tosrun(b) + '/bin/tosrun'
+    prog = small_tos(b) + '/bin/tos'
     home, passwd = os.path.join(b.sockets, 'home'), os.path.join(b.sockets, 'passwd')
     os.mkdir(home)
     for entry, home_var, ok in (('me:x:%d:%d::%s:/bin/sh\n' % (os.getuid(), os.getgid(), home), None, True),
                                 ('me:x:%d:%d::%s:/bin/sh\n' % (os.getuid(), os.getgid(), home), 'rel', True), ('', None, False)):
         with open(passwd, 'w') as f:
             f.write(entry)
-        # Nothing else can be written in there: not your home folder, whatever TOSRUN takes for it.
+        # Nothing else can be written in there: not your home folder, whatever TOS takes for it.
         cmd = ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--bind', b.sockets, b.sockets,
                '--ro-bind', passwd, '/etc/passwd', '--unsetenv', 'HOME'] + (['--setenv', 'HOME', home_var] if home_var else [])
         p = subprocess.run(cmd + [prog, '--factory-reset'], cwd=b.dir, env=b.env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=30)
         assert p.returncode == (0 if ok else 1), (entry, p)
         if ok:
-            has(p.stderr, 'as C: (%s/.local/share/tosrun/C)' % home)
+            has(p.stderr, 'as C: (%s/.local/share/tos/C)' % home)
             shutil.rmtree(home + '/.local')
         else:
             has(p.stderr, 'no home folder')
@@ -1284,25 +1284,25 @@ def test_no_home(b):
 
 
 def test_originals(b):
-    """TOSRUN's own files, in ../share/tosrun and read-only: they stay as they are, and copies of them can be written to"""
-    top = small_tosrun(b)
-    share, prog = top + '/share/tosrun', dict(prog=top + '/bin/tosrun', root=False)
+    """TOS's own files, in ../share/tos and read-only: they stay as they are, and copies of them can be written to"""
+    top = small_tos(b)
+    share, prog = top + '/share/tos', dict(prog=top + '/bin/tos', root=False)
     lite, full = share + '/disk/lite', share + '/disk/full'
-    for name in '.directory', '.tosrun', 'Both.TXT~':              # what others leave there is not TempleOS's
+    for name in '.directory', '.tos', 'Both.TXT~':              # what others leave there is not TempleOS's
         with open(os.path.join(lite, name), 'w') as f:
             f.write('no')
     want = {light: edition(light, share + '/disk') for light in (True, False)}
     assert want[True]['Both.TXT'] == b'lite' and want[False]['Both.TXT'] == b'full' and len(want[False]) == 12, want
     with open('/proc/self/status') as f:
         umask = int(re.search(r'^Umask:\s*(\d+)', f.read(), re.M).group(1), 8)
-    has(b.tosrun('--list-patches', **prog)[0], 'flood-fill')
+    has(b.tos('--list-patches', **prog)[0], 'flood-fill')
     a = os.path.join(b.sockets, 'C')
     try:
         subprocess.run(['chmod', '-R', 'a-w', top], check=True)
         before = state(top)
         for light in True, False:
             for args in ['--root', b.sockets, '--factory-reset'], ['--install', a]:
-                b.tosrun(*args, *(['--light'] if light else []), **prog)
+                b.tos(*args, *(['--light'] if light else []), **prog)
                 is_edition(a, light, share + '/disk')
                 for name, data in want[light].items():
                     mode = os.stat(os.path.join(a, name)).st_mode & 0o7777
@@ -1315,54 +1315,54 @@ def test_originals(b):
     before = state(top)
     os.symlink(lite, b.path('link'))
     for d in lite, full, full + '/Demo', lite + '/New/Drive', lite + '/../full', 'link', 'link/New':
-        has(b.tosrun('--install', d, rc=1, **prog)[1], 'the originals')
-    has(b.tosrun('--root', lite, '--factory-reset', rc=1, **prog)[1], 'the originals')
+        has(b.tos('--install', d, rc=1, **prog)[1], 'the originals')
+    has(b.tos('--root', lite, '--factory-reset', rc=1, **prog)[1], 'the originals')
     assert state(top) == before
     # Part of them is missing: nothing is made, and it says what is missing.
     os.rename(full, full + '-away')
     for i in range(2):
         for args in ['--factory-reset'], ['--install', 'new'], ['--full']:
-            has(b.tosrun(*args, rc=1, **prog)[1], 'no files in ' + full if i else 'disk/full')
+            has(b.tos(*args, rc=1, **prog)[1], 'no files in ' + full if i else 'disk/full')
         assert sorted(os.listdir(b.dir)) == ['link', 'run'], os.listdir(b.dir)
         os.makedirs(full, exist_ok=True)
-    b.tosrun('--install', 'new', '--light', **prog)                # that needs only the other folder
+    b.tos('--install', 'new', '--light', **prog)                # that needs only the other folder
     is_edition(b.path('new'), True, share + '/disk')
     # They can be one folder up, too, as in build/ of the sources.
     os.rename(share + '/disk', top + '/disk')
-    b.tosrun('--install', 'up', '--light', **prog)
+    b.tos('--install', 'up', '--light', **prog)
     is_edition(b.path('up'), True, top + '/disk')
 
 
 def test_patches(b):
     """--list-patches, --no-patch, --patch, --skip-patch, and a patch that is gone"""
-    out, _ = b.tosrun('--list-patches')
+    out, _ = b.tos('--list-patches')
     names = re.findall(r'^\S+', out, re.M)
     for n in ('titanium', 'budget-first-run', 'float-literals', 'except-code'):
         assert n in out, out
     os.mkdir(b.path('root'))
     args = ['--root', 'root']
     code = 'Print("%d ",1e2==100.0);Print("%d\\n",FileFind("C:/Apps/Budget/BgtFile.HC.Z"));'
-    out, err = b.tosrun(*args, '--no-patch', '-e', code, root=False)
+    out, err = b.tos(*args, '--no-patch', '-e', code, root=False)
     assert out == '0 1\n', out
     with open(b.path('root/C/Apps/Budget/BgtFile.HC.Z'), 'rb') as f:
         plain = f.read()
-    out, err = b.tosrun(*args, '-e', code, root=False)
+    out, err = b.tos(*args, '-e', code, root=False)
     assert out.startswith('1 '), out
     has(err, 'budget-first-run')
-    out, err = b.tosrun(*args, '--patch', 'titanium,except-code', '-e', code, root=False)
+    out, err = b.tos(*args, '--patch', 'titanium,except-code', '-e', code, root=False)
     assert out == '0 1\n', out
     with open(b.path('root/C/Apps/Budget/BgtFile.HC.Z'), 'rb') as f:
         assert f.read() == plain
-    out, err = b.tosrun(*args, '--skip-patch', 'float-literals', '-e', code, root=False)
+    out, err = b.tos(*args, '--skip-patch', 'float-literals', '-e', code, root=False)
     assert out.startswith('0 '), out
-    # A patch that TOSRUN had once, and no longer has: the original comes back.
-    done = b.path('root/C/.tosrun/patches')
+    # A patch that TOS had once, and no longer has: the original comes back.
+    done = b.path('root/C/.tos/patches')
     with open(done) as f:
         lines = f.read()
     has(lines, 'budget-first-run ')
     with open(done, 'w') as f:
         f.write(lines.replace('budget-first-run ', 'gone '))
-    out, err = b.tosrun(*args, '--skip-patch', 'budget-first-run', '-e', code, root=False)
+    out, err = b.tos(*args, '--skip-patch', 'budget-first-run', '-e', code, root=False)
     has(err, 'without patch: gone')
     with open(b.path('root/C/Apps/Budget/BgtFile.HC.Z'), 'rb') as f:
         assert f.read() == plain
@@ -1383,28 +1383,28 @@ def test_pick3d(b):
 def test_steps(b):
     """--type, --wait, --shot, --screen, --read, --view in their order"""
     code = 'I64 c;Print("ready\\n");while((c=GetChar(,FALSE))!=\'q\')Print("got %c\\n",c);'
-    out, _ = b.tosrun('--type', 'ab', '--shot', 'a.png', '--view', '-10,-20,700,500', '--shot', 'b.png', '--screen',
+    out, _ = b.tos('--type', 'ab', '--shot', 'a.png', '--view', '-10,-20,700,500', '--shot', 'b.png', '--screen',
                    '--type', '-', '-e', code, input='q')
     has(out, 'got a\ngot b\n')
     has(out, 'MENU')
     assert shot_size(b, 'a.png') == (640, 480)
     assert shot_size(b, 'b.png') == (700, 500)
-    b.tosrun('--view', '0,0,100,100', '--shot', 'end.png', '-e', 'Sleep(300);')
+    b.tos('--view', '0,0,100,100', '--shot', 'end.png', '-e', 'Sleep(300);')
     assert shot_size(b, 'end.png') == (100, 100)
-    b.tosrun('--shot', '/nowhere/x.png', '-e', '1;')
-    b.tosrun('--type', '{ESC}', '--shot', '/nowhere/x.png', '-e', 'Sleep(300);', rc=1)
-    b.tosrun('--wait', '0.1', '--shot', '-', '-e', 'Sleep(500);')
+    b.tos('--shot', '/nowhere/x.png', '-e', '1;')
+    b.tos('--type', '{ESC}', '--shot', '/nowhere/x.png', '-e', 'Sleep(300);', rc=1)
+    b.tos('--wait', '0.1', '--shot', '-', '-e', 'Sleep(500);')
     assert png_size(b.raw) == (640, 480)
-    out, _ = b.tosrun('--type', '6*7;{ENTER}', '--wait', '0.2', '--read', '--quit', '3')
+    out, _ = b.tos('--type', '6*7;{ENTER}', '--wait', '0.2', '--read', '--quit', '3')
     has(out, 'ans=0x0000002A=42')
     # Time is up before the program can begin, with or without a program to make: that is no success.
-    _, err = b.tosrun('--quit', '0.001', '-e', '1;', rc=1)
+    _, err = b.tos('--quit', '0.001', '-e', '1;', rc=1)
     has(err, 'time was up before the program began')
     b.write('Long.HC', 'I64 F() {return 1;}\n#exe {Sleep(2000);}\nF;\n')
-    _, err = b.tosrun('--quit', '0.8', '-o', b.path('long'), b.path('Long.HC'), rc=1)
+    _, err = b.tos('--quit', '0.8', '-o', b.path('long'), b.path('Long.HC'), rc=1)
     has(err, 'time was up before the program was made')
     assert not os.path.exists(b.path('long'))
-    b.tosrun('--quit', '3', '-e', 'Sleep(20000);')               # 3: with C: on a slow disk it takes 1 until the program begins
+    b.tos('--quit', '3', '-e', 'Sleep(20000);')               # 3: with C: on a slow disk it takes 1 until the program begins
 
 
 # ------------------------------------------------------------ instances
@@ -1412,7 +1412,7 @@ def test_steps(b):
 
 def test_background(b):
     """--background, --list, --to, --close"""
-    id = b.tosrun('--background')[0].strip()
+    id = b.tos('--background')[0].strip()
     assert re.fullmatch('[a-z][a-z2-9]{3}', id), id
     assert list(b.running()) == [id]
     assert b.to(id, '-e', 'I64 x=41;Print("a\\n");') == 'a\n'
@@ -1429,30 +1429,30 @@ def test_background(b):
     has(b.to(id, '-e', "throw('Oops');", rc=1), 'Except:Oops')
     has(b.to(id, '-e', 'I64 *p=0x10;*p=1;', rc=1), 'Page Fault')
     has(b.to(id, 'none.HC', rc=1), 'no file none.HC')
-    b.tosrun('--to', id, '-e', 'Print("on\\n");', root=False)
-    b.tosrun('--close', id, root=False)
+    b.tos('--to', id, '-e', 'Print("on\\n");', root=False)
+    b.tos('--close', id, root=False)
     assert not b.running()
-    assert os.listdir(b.path('run/tosrun')) == [], os.listdir(b.path('run/tosrun'))
+    assert os.listdir(b.path('run/tos')) == [], os.listdir(b.path('run/tos'))
 
 
 def test_background_program(b):
     """a program in the background, and jobs next to it"""
     b.write('Loop.HC', 'I64 n=0,c=0;Print("loop\\n");do{c=GetChar(,FALSE);n++;}while(c!=\'q\');Print("%d keys\\n",n);\n')
-    assert b.tosrun('--background', '--id', 'loop', 'Loop.HC')[0] == 'loop\n'
-    has(b.tosrun('--list', root=False)[0], 'Loop.HC')
+    assert b.tos('--background', '--id', 'loop', 'Loop.HC')[0] == 'loop\n'
+    has(b.tos('--list', root=False)[0], 'Loop.HC')
     b.reads('loop', 'loop')
     assert b.to('loop', '-e', 'Print("beside it\\n");') == 'beside it\n'
-    _, err = b.tosrun('--to', 'loop', '-e', 'n++;', rc=1, root=False)
+    _, err = b.tos('--to', 'loop', '-e', 'n++;', rc=1, root=False)
     has(err, 'the main terminal is busy')
     b.to('loop', '--type', 'abq')
     b.reads('loop', '3 keys')
     assert b.to('loop', '-e', 'Print("%d\\n",n);') == '3\n'       # its terminal goes on
-    has(b.tosrun('--background', '--id', 'loop', rc=1)[1], 'there is a TOSRUN with the ID loop')
+    has(b.tos('--background', '--id', 'loop', rc=1)[1], 'there is a TOS with the ID loop')
 
 
 def test_session(b):
-    """tosrun --to ID with nothing else: HolyC from stdin, line by line"""
-    b.tosrun('--background', '--id', 's')
+    """tos --to ID with nothing else: HolyC from stdin, line by line"""
+    b.tos('--background', '--id', 's')
     code = '''I64 Sq(I64 a)
 { // more lines (
   return a*a;
@@ -1472,16 +1472,16 @@ throw('No');
 
 
 def test_live_mount(b):
-    """--mount in a TOSRUN that runs, and programs from there"""
+    """--mount in a TOS that runs, and programs from there"""
     b.write('p/Main.HC', '#include "Lib"\nHi;\n')
     b.write('p/Lib.HC', 'U0 Hi(){Print("hi from %s\\n",DirCur);}\n')
     os.mkdir(b.path('q'))
-    b.tosrun('--background', '--id', 'm')
+    b.tos('--background', '--id', 'm')
     out = b.to('m', '--mount', 'p', 'p/Main.HC')
     has(out, 'D: ' + os.path.realpath(b.path('p')))
     has(out, 'hi from D:/')
     has(b.to('m', '--mount', 'q'), 'E: ')
-    has(b.tosrun('--to', 'm', '--mount', 'D:q', rc=1, root=False)[1], "can't mount")
+    has(b.tos('--to', 'm', '--mount', 'D:q', rc=1, root=False)[1], "can't mount")
     # They survive a reboot, and so does the ID.
     pid = b.running()['m']
     b.to('m', '-e', 'Reboot;', rc=None)
@@ -1492,9 +1492,9 @@ def test_live_mount(b):
 
 def test_reboot(b):
     """a program of the command line that calls Reboot is over"""
-    assert b.tosrun('-e', '"once\\n";Reboot;"not here\\n";')[0] == 'once\n'
+    assert b.tos('-e', '"once\\n";Reboot;"not here\\n";')[0] == 'once\n'
     b.write('Boot.HC', 'FileWrite("B:/Again.TXT","x",1);"up\\n";Reboot;\n')
-    b.tosrun('--background', '--id', 'r', 'Boot.HC')
+    b.tos('--background', '--id', 'r', 'Boot.HC')
     time.sleep(1.5)
     assert b.to('r', '-e', '"%d\\n",FileFind("B:/Again.TXT");') == '0\n'       # B: is new, and nothing wrote there
     # At once, on a CPU that others keep busy: the command knows that it was up.
@@ -1502,18 +1502,18 @@ def test_reboot(b):
     busy = [subprocess.Popen(['sh', '-c', 'while :; do :; done'], preexec_fn=lambda: os.sched_setaffinity(0, one)) for _ in range(2)]
     try:
         for i in range(6):
-            p = subprocess.run([TOSRUN] + b.args + ['--background', '--id', 'q%d' % i, '-e', 'Reboot;'], cwd=b.dir, env=b.env,
+            p = subprocess.run([TOS] + b.args + ['--background', '--id', 'q%d' % i, '-e', 'Reboot;'], cwd=b.dir, env=b.env,
                                stdin=subprocess.DEVNULL, capture_output=True, timeout=30, preexec_fn=lambda: os.sched_setaffinity(0, one))
             assert (p.returncode, p.stdout) == (0, b'q%d\n' % i), p
     finally:
         for p in busy:
             p.kill()
             p.wait()
-    out, err = b.tosrun('--background', '--id', 's', '--wait', '20', '-e', 'Reboot;', rc=1)     # nobody does the steps that are left
+    out, err = b.tos('--background', '--id', 's', '--wait', '20', '-e', 'Reboot;', rc=1)     # nobody does the steps that are left
     assert out == 's\n'
     has(err, 'TempleOS rebooted before all steps were done')
     # --light has made C:, and is not to make it again.
-    b.tosrun('--background', '--id', 'l', '--light', root=False)
+    b.tos('--background', '--id', 'l', '--light', root=False)
     pid = b.running()['l']
     b.to('l', '-e', 'In("a\\n0x1000\\n\\n");Mount;')
     b.to('l', '-e', 'FileWrite("A:/Again.TXT","x",1);FileWrite("B:/Again.TXT","x",1);FileWrite("C:/Again.TXT","x",1);Reboot;', rc=None)
@@ -1525,7 +1525,7 @@ def test_reboot(b):
 
 def test_gone(b):
     """clients and instances that end without a word"""
-    b.tosrun('--background', '--id', 'g')
+    b.tos('--background', '--id', 'g')
     p = b.popen('--to', 'g', '-e', 'I64 i;for(i=0;i<12;i++){Print("%d\\n",i);Sleep(50);}', root=False)
     assert p.stdout.readline() == b'0\n'
     p.kill()
@@ -1537,33 +1537,33 @@ def test_gone(b):
     assert b.to('g', '-e', 'Print("still here\\n");') == 'still here\n'
     out, _ = p.communicate(timeout=30)
     assert out.decode() == ''.join('line %d of a long text\n' % k for k in range(300000))
-    # A client whose TOSRUN is closed is told.
+    # A client whose TOS is closed is told.
     p = b.popen('--to', 'g', '-e', 'Sleep(60000);', root=False)
     time.sleep(0.3)
-    b.tosrun('--close', 'g', root=False)
+    b.tos('--close', 'g', root=False)
     _, err = p.communicate(timeout=10)
     assert p.returncode == 1
     has(err.decode(), 'g ended')
     # Killed: its socket is stale, and the ID free.
-    b.tosrun('--background', '--id', 'g')
+    b.tos('--background', '--id', 'g')
     os.kill(b.running()['g'], signal.SIGKILL)
     time.sleep(0.2)
-    has(b.tosrun('--to', 'g', '-e', '1;', rc=1, root=False)[1], 'no TOSRUN with the ID g')
-    b.tosrun('--background', '--id', 'g')
+    has(b.tos('--to', 'g', '-e', '1;', rc=1, root=False)[1], 'no TOS with the ID g')
+    b.tos('--background', '--id', 'g')
     assert b.to('g', '-e', 'Print("new\\n");') == 'new\n'
     os.kill(b.running()['g'], signal.SIGTERM)
     time.sleep(0.5)
-    assert os.listdir(b.path('run/tosrun')) == []
+    assert os.listdir(b.path('run/tos')) == []
 
 
 def test_left(b):
-    """what a TOSRUN in the background takes of the host's memory, and leaves there"""
+    """what a TOS in the background takes of the host's memory, and leaves there"""
     def rss():
         with open('/proc/%d/status' % pid) as f:
             return int(re.search(r'^RssAnon:\s*(\d+)', f.read(), re.M).group(1)) >> 10
     # B: is memory, and takes only what is written there; it is no file, and nothing of it is left.
     os.mkdir(b.path('tmp'))
-    b.tosrun('--background', '--id', 'l', '--b-size', '1G', env={'TMPDIR': b.path('tmp')})
+    b.tos('--background', '--id', 'l', '--b-size', '1G', env={'TMPDIR': b.path('tmp')})
     pid, all_shm = b.running()['l'], set(os.listdir('/dev/shm'))
     was = rss()
     b.to('l', '-e', 'U8 *a=MAlloc(1<<20);MemSet(a,1,1<<20);I64 i;for (i=0;i<100;i++) FileWrite(MStrPrint("B:/%d.TXT",i),a,1<<20);')
@@ -1574,25 +1574,25 @@ def test_left(b):
     b.to('l', '-e', 'In("b\\n0x20000\\n\\n");Mount;')
     has(b.to('l', '-e', '"%d\\n",FileWrite("B:/X.TXT","x",1)!=0;'), '1')
     links = [os.readlink('/proc/%d/fd/%s' % (pid, f)) for f in os.listdir('/proc/%d/fd' % pid)]
-    assert not [l for l in links if '/dev/shm' in l or '/tmp/' in l and 'tosrun-run-' not in l], links
+    assert not [l for l in links if '/dev/shm' in l or '/tmp/' in l and 'tos-run-' not in l], links
     os.kill(pid, signal.SIGKILL)
-    assert not os.listdir(b.path('tmp')) and not [n for n in set(os.listdir('/dev/shm')) - all_shm if 'tosrun' in n]
+    assert not os.listdir(b.path('tmp')) and not [n for n in set(os.listdir('/dev/shm')) - all_shm if 'tos' in n]
     # Its messages go to a file, which doesn't fill the disk: when it is long, only its end stays.
-    b.tosrun('--background', '--id', 'm')
-    log = b.path('run/tosrun/m.log')
+    b.tos('--background', '--id', 'm')
+    log = b.path('run/tos/m.log')
     with open(log, 'a') as f:
         f.write(''.join('line %d\n' % i for i in range(150000)))
     assert os.path.getsize(log) > 1500000
-    b.tosrun('--to', 'm', '-e', 'try MAlloc(1<<42); catch Fs->catch_except=TRUE;', root=False)
+    b.tos('--to', 'm', '-e', 'try MAlloc(1<<42); catch Fs->catch_except=TRUE;', root=False)
     with open(log) as f:
         lines = f.read().splitlines()
-    assert lines[-1].startswith('tosrun: out of memory (wanted') and lines[-2] == 'line 149999', lines[-3:]
+    assert lines[-1].startswith('tos: out of memory (wanted') and lines[-2] == 'line 149999', lines[-3:]
     assert 1000 < len(lines) < 20000 and lines[0].startswith('line 1'), (len(lines), lines[:2])
     # A program that goes on and on without memory doesn't get a line for each time.
-    b.tosrun('--to', 'm', '-e', 'I64 i; for (i=0;i<60000;i++) try MAlloc(1<<42); catch Fs->catch_except=TRUE;'
+    b.tos('--to', 'm', '-e', 'I64 i; for (i=0;i<60000;i++) try MAlloc(1<<42); catch Fs->catch_except=TRUE;'
           'Sleep(1100); try MAlloc(1<<42); catch Fs->catch_except=TRUE;', root=False)
     with open(log) as f:
-        told = [l for l in f.read().splitlines() if l.startswith('tosrun: out of memory')]
+        told = [l for l in f.read().splitlines() if l.startswith('tos: out of memory')]
     more = [int(m.group(1)) for m in (re.search(r'; (\d+) times more before', l) for l in told) if m]
     assert len(told) < 60 and more and sum(more) + len(told) == 60002, (len(told), more)
 
@@ -1601,17 +1601,17 @@ def test_left(b):
 
 
 def test_ram_disks(b):
-    """B: is as large as --b-size says, A: isn't there until Mount, and each TOSRUN has its own"""
+    """B: is as large as --b-size says, A: isn't there until Mount, and each TOS has its own"""
     show = '"%X %d %d\\n",Let2BlkDev(\'B\')->max_blk+1,FileFind("B:/X.TXT"),Let2Drv(\'A\',FALSE)!=NULL;'
-    assert b.tosrun('-e', show)[0] == '20000 0 0\n'
-    assert b.tosrun('--b-size', '1M', '-e', show)[0] == '800 0 0\n'
-    assert b.tosrun('--b-size', '64K', '-e', 'FileWrite("B:/X.TXT","x",1);' + show)[0] == '80 1 0\n'
+    assert b.tos('-e', show)[0] == '20000 0 0\n'
+    assert b.tos('--b-size', '1M', '-e', show)[0] == '800 0 0\n'
+    assert b.tos('--b-size', '64K', '-e', 'FileWrite("B:/X.TXT","x",1);' + show)[0] == '80 1 0\n'
     # Without memory for it there is no B:, and all else goes on.  Mount() can make one that there is memory for.
-    out, err = b.tosrun('--b-size', '16384G', '-e', '"%d\\n",Let2Drv(\'B\',FALSE)!=NULL;In("b\\n0x100\\n\\n");Mount;' + show)
+    out, err = b.tos('--b-size', '16384G', '-e', '"%d\\n",Let2Drv(\'B\',FALSE)!=NULL;In("b\\n0x100\\n\\n");Mount;' + show)
     has(err, 'there is no memory for B: (16777216 MB), so there is no B:')
     assert out.startswith('0\n') and out.endswith('\n100 0 0\n'), out
     for id in 'xy':
-        b.tosrun('--background', '--id', id)
+        b.tos('--background', '--id', id)
     b.to('x', '-e', 'FileWrite("B:/X.TXT","x",1);In("a\\n0x1000\\n\\n");Mount;')
     b.to('x', '-e', 'FileWrite("A:/A.TXT","in A:",5);')
     assert b.to('x', '-e', show + '"%s\\n",FileRead("A:/A.TXT");') == '20000 1 1\nin A:\n'
@@ -1651,8 +1651,8 @@ def test_folders_kept(b):
     """what formats a disk, writes its blocks, maps or unmounts it changes nothing in a host folder"""
     for name in 'd/One.TXT', 'd/Sub/Deep/Two.TXT', 'e/Three.TXT', 'e/Three.HC':
         b.write(name, name * 1000)
-    b.tosrun('--light', '-e', '1;', root=False)                # it has a C: of its own
-    top = b.path('.local/share/tosrun/C')
+    b.tos('--light', '-e', '1;', root=False)                   # it has a C: of its own
+    top = b.path('.local/share/tos/C')
     os.remove(os.path.join(top, 'Home/Registry.HC.Z'))         # TempleOS writes that when it starts
     was = tree(top), tree(b.path('d')), tree(b.path('e'))
     b.write('Harm.HC', r"""U0 Try(U8 *st)
@@ -1686,7 +1686,7 @@ U8 *bf=MAlloc(2048*BLK_SIZE);
 MemSet(bf,'x',2048*BLK_SIZE);
 """ + ''.join('Try("%s");\n' % s.replace('%s', let).replace('\\', '\\\\').replace('"', '\\"')
                       for let in 'EDC' for s in WRITERS.splitlines()) + '"done\\n";\n')
-    out = b.tosrun('--mount', 'd', '--mount', 'e', 'Harm.HC', root=False)[0]
+    out = b.tos('--mount', 'd', '--mount', 'e', 'Harm.HC', root=False)[0]
     assert out.endswith('done\n'), out
     now = tree(top), tree(b.path('d')), tree(b.path('e'))
     now[0].pop('Home/Registry.HC.Z', None)
@@ -1755,7 +1755,7 @@ FileFind(MStrPrint("%C:/0000Boot/0000Kernel.BIN.C",cd),&de);
 CD Chk:%d, B: Chk:%d, the CD's kernel: %d bytes at block %d
 ",DskChk(cd),DskChk('B'),de.size,de.clus;
 """)
-    out = b.tosrun('--full', 'Dbg.HC', root=False)[0]
+    out = b.tos('--full', 'Dbg.HC', root=False)[0]
     disks = re.findall(r'\na0x(\w+)\n0x(\w+)\n\nat (\w+), (\w+) blocks, Chk:0\n(\d+) bytes, the disk\'s: 1\nstart adam mount\n', out)
     assert len(disks) == 2 and disks[0] == disks[1], (disks, out[-3000:])
     at, blks, size = int(disks[0][0], 16), int(disks[0][1], 16), int(disks[0][4])
@@ -1768,7 +1768,7 @@ CD Chk:%d, B: Chk:%d, the CD's kernel: %d bytes at block %d
 
 
 def test_program_disks(b):
-    """-o: a program has the drives that it has in TOSRUN: its own B:, and A: with Mount"""
+    """-o: a program has the drives that it has in TOS: its own B:, and A: with Mount"""
     b.write('p/Disks.HC', r"""U0 Caught(U8 *st)
 {
   "%s: %c
@@ -1837,8 +1837,8 @@ At(0x90000);
 """)
     def lines(out):          # an error begins with where it was
         return [re.sub(r'.*ERROR: ', '', l) for l in out.splitlines() if 'Home Dir' not in l and not re.search('^ +0|REDSEA', l)]
-    want = lines(b.tosrun('--mount', 'p', 'p/Disks.HC')[0])
-    b.tosrun('--mount', 'p', '-o', 'disks', 'p/Disks.HC')
+    want = lines(b.tos('--mount', 'p', 'p/Disks.HC')[0])
+    b.tos('--mount', 'p', '-o', 'disks', 'p/Disks.HC')
     assert lines(run(b, 'disks')[0]) == want
     text = '\n'.join(want)
     for s in ('B: has 20000 blocks, 130950 of them free\n', 'no A:: Drv\n', 'mounted\n', 'A:/Dir/F8.TXT\n', 'no room: Drv\n',
@@ -1848,15 +1848,15 @@ At(0x90000);
               'There is no memory for a disk of 0x300 blocks at 0x90000.\ndisk at 90000: 0\nlow'):
         has(text, s)
     b.write('p/Size.HC', '"%X %s %s\\n",Let2BlkDev(\'B\')->max_blk+1,DirCur,blkdev.home_dir;\n')
-    b.tosrun('--mount', 'p', '--b-size', '1M', '-o', 'size', 'p/Size.HC')
+    b.tos('--mount', 'p', '--b-size', '1M', '-o', 'size', 'p/Size.HC')
     assert run(b, 'size')[0] == '800 D:/ C:/\n'
 
 
 def test_no_memory(b):
-    """a limit of memory that is too low: TOSRUN ends, and says why; else the program runs"""
+    """a limit of memory that is too low: TOS ends, and says why; else the program runs"""
     def one(mb):
         t0 = time.time()
-        p = subprocess.run(['bash', '-c', 'ulimit -d %d; exec "$@"' % (mb * 1000), '-', TOSRUN, '--headless', '--cpus', '3'] +
+        p = subprocess.run(['bash', '-c', 'ulimit -d %d; exec "$@"' % (mb * 1000), '-', TOS, '--headless', '--cpus', '3'] +
                            b.args + ['-e', '"it runs\\n";'], capture_output=True, text=True, timeout=60, cwd=b.dir, stdin=subprocess.DEVNULL)
         return mb, p.returncode, p.stdout, p.stderr, time.time() - t0
     with ThreadPoolExecutor(3) as ex:
@@ -1912,17 +1912,17 @@ Sleep(60000);
 
 
 def test_stripped(b):
-    """a tosrun without its debug information makes the same programs; one without what -o needs says so"""
+    """a tos without its debug information makes the same programs; one without what -o needs says so"""
     b.write('p/M.HC', 'I64 a[10];\nMemSet(a,1,80);\n"%X\\n",a[3];\n')
     for args, works in ((['-g', '--keep-file-symbols'], True), (['-g'], False), ([], False)):
-        subprocess.run(['strip'] + args + ['-o', b.path('tosrun'), TOSRUN], check=True)
-        p = subprocess.run([b.path('tosrun')] + b.args + ['--mount', 'p', '-o', 'm', 'p/M.HC'], cwd=b.dir, env=b.env,
+        subprocess.run(['strip'] + args + ['-o', b.path('tos'), TOS], check=True)
+        p = subprocess.run([b.path('tos')] + b.args + ['--mount', 'p', '-o', 'm', 'p/M.HC'], cwd=b.dir, env=b.env,
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         if works:
             assert run(b, 'm') == ('101010101010101\n', '')
             os.remove(b.path('m'))
         else:
-            has(p.stderr, 'the tosrun binary has no')
+            has(p.stderr, 'the tos binary has no')
             assert p.returncode and not os.path.exists(b.path('m'))
 
 
@@ -1944,32 +1944,32 @@ U0 Main()
 }
 Main;
 """)
-    b.tosrun('--mount', 'p', '-o', 'k', 'p/K.HC')
+    b.tos('--mount', 'p', '-o', 'k', 'p/K.HC')
     assert run(b, 'k') == ('20 ended\n', '')
 
 
 def test_many(b):
     """twenty clients at once"""
-    b.tosrun('--background', '--id', 'x')
-    b.tosrun('--background', '--id', 'y')
+    b.tos('--background', '--id', 'x')
+    b.tos('--background', '--id', 'y')
     ps = [b.popen('--to', 'xy'[i % 2], '-e', 'Sleep(20);Print("%d\\n",%d);' % (i, i), root=False) for i in range(20)]
     for i, p in enumerate(ps):
         out, err = p.communicate(timeout=30)
         assert out.decode() == '%d\n' % i, (out, err)
     assert set(b.running()) == {'x', 'y'}
-    b.tosrun('--close', 'all', root=False)
+    b.tos('--close', 'all', root=False)
     assert not b.running()
 
 
 def test_busy(b):
     """an endless loop in TempleOS: the rest still answers"""
-    b.tosrun('--background', '--id', 'b')
+    b.tos('--background', '--id', 'b')
     p = b.popen('--to', 'b', '-e', 'while(TRUE);', root=False)
     time.sleep(0.5)
-    has(b.tosrun('--list', root=False)[0], 'b ')
+    has(b.tos('--list', root=False)[0], 'b ')
     b.to('b', '--shot', 'x.png')
     q = b.popen('--to', 'b', '-e', 'Print("later\\n");', root=False)
-    has(q.stderr.readline().decode(), "keeps TempleOS to itself; <CTRL-ALT-c> ends that: tosrun --to b --type '{CTRL+ALT+c}'")
+    has(q.stderr.readline().decode(), "keeps TempleOS to itself; <CTRL-ALT-c> ends that: tos --to b --type '{CTRL+ALT+c}'")
     b.to('b', '--type', '{CTRL+ALT+c}')
     assert q.communicate(timeout=10)[0] == b'later\n'
     out, _ = p.communicate(timeout=10)
@@ -1981,7 +1981,7 @@ def test_busy(b):
     time.sleep(0.5)
     for key in 'cx':
         q = b.popen('--to', 'b', '-e', 'Print("later\\n");', root=False)
-        has(q.stderr.readline().decode(), "<CTRL-ALT-%s> ends that: tosrun --to b --type '{CTRL+ALT+%s}'" % (key, key))
+        has(q.stderr.readline().decode(), "<CTRL-ALT-%s> ends that: tos --to b --type '{CTRL+ALT+%s}'" % (key, key))
         b.to('b', '--type', '{CTRL+ALT+%s}' % key)
     assert q.communicate(timeout=10)[0] == b'later\n'
     p.communicate(timeout=10)
@@ -1993,11 +1993,11 @@ def test_debugger_left(b):
     """the debugger waits for a key that nobody will type"""
     fault = 'I64 *p=0;Print("a\\n");*p=1;Print("b\\n");'
     t = time.time()
-    out, _ = b.tosrun('-e', fault, '--type', 'x', rc=1)        # it goes on by itself
+    out, _ = b.tos('-e', fault, '--type', 'x', rc=1)        # it goes on by itself
     has(out, 'Nobody is at the debugger any more')
     has(out, 'Except:Fault')
     assert 9 < time.time() - t < 20, time.time() - t
-    b.tosrun('--background', '--id', 'd')
+    b.tos('--background', '--id', 'd')
     # Killed, with half a command typed: the next one is told what to do.
     for half in 'x', 'if (1) {{{ENTER}1;{WAIT:60000}':
         p = b.popen('--to', 'd', '-e', fault, '--type', half, root=False)
@@ -2006,7 +2006,7 @@ def test_debugger_left(b):
         p.communicate()
         q = b.popen('--to', 'd', '-e', 'Print("next\\n");', root=False)
         hint = q.stderr.readline().decode()
-        has(hint, "is in the debugger, and all others wait; G; ends that: tosrun --to d --type '{CTRL+ALT+c}G;{ENTER}'")
+        has(hint, "is in the debugger, and all others wait; G; ends that: tos --to d --type '{CTRL+ALT+c}G;{ENTER}'")
         b.to('d', '--type', '{CTRL+ALT+c}G;{ENTER}')
         assert q.communicate(timeout=10)[0] == b'next\n'
     # One that thinks before it types is still somebody.
@@ -2048,7 +2048,7 @@ Spawn(&Meddle,Fs,"Meddle",1,Fs);
 def test_jobs(b):
     """a program meddles with what a terminal gets its jobs by: each job runs once"""
     b.write('Jobs.HC', JOBS)
-    b.tosrun('--background', '--id', 'j', '--cpus', '2')
+    b.tos('--background', '--id', 'j', '--cpus', '2')
     b.to('j', b.path('Jobs.HC'))
     for i in range(300):
         t = time.time()
@@ -2062,21 +2062,21 @@ def test_jobs(b):
 
 def test_window(b):
     """--show, --hide and --window, on SDL's display without a screen"""
-    b.tosrun('--background', '--id', 'w')
-    has(b.tosrun('--to', 'w', '--show', rc=1, root=False)[1], 'no window')
+    b.tos('--background', '--id', 'w')
+    has(b.tos('--to', 'w', '--show', rc=1, root=False)[1], 'no window')
     sdl = {'SDL_VIDEODRIVER': 'dummy'}
     b.to('w', '--window', '1,2,900,700', '--view', 'fit', '--show', '--shot', 'fit.png', env=sdl)
     assert shot_size(b, 'fit.png') == (640, 497)
-    has(b.tosrun('--list', root=False)[0], 'window')
+    has(b.tos('--list', root=False)[0], 'window')
     b.to('w', '--window', '1,2,1900,700', '--shot', 'fit.png')
     assert shot_size(b, 'fit.png') == (1302, 480)
     b.to('w', '--hide')
-    assert 'window' not in b.tosrun('--list', root=False)[0]
-    b.tosrun('--window', '0,0,640,480', '-e', 'Print("shown\\n");Sleep(200);', env=sdl)
+    assert 'window' not in b.tos('--list', root=False)[0]
+    b.tos('--window', '0,0,640,480', '-e', 'Print("shown\\n");Sleep(200);', env=sdl)
 
 
 def test_signals(b):
-    """SIGINT and SIGTERM end TOSRUN as closing its window does"""
+    """SIGINT and SIGTERM end TOS as closing its window does"""
     for sig in (signal.SIGINT, signal.SIGTERM):
         p = b.popen('--headless', '--id', 'z', '--shot', 'end.png', '-e', 'Print("up\\n");Sleep(60000);')
         assert p.stdout.readline() == b'up\n'
@@ -2085,7 +2085,7 @@ def test_signals(b):
         assert p.returncode == -sig, p.returncode
         assert shot_size(b, 'end.png') == (640, 480)
         os.remove(b.path('end.png'))
-        assert os.listdir(b.path('run/tosrun')) == []
+        assert os.listdir(b.path('run/tos')) == []
 
 
 # ------------------------------------------------------------ front ends
@@ -2137,16 +2137,16 @@ def test_front(b):
 
 def test_attach(b):
     """front ends by attach: keys held down, and let go when it leaves"""
-    b.tosrun('--background', '--id', 'a')
+    b.tos('--background', '--id', 'a')
     down = 'Print("%%d",Bt(kbd.down_bitmap,%s));'
     fs = []
     for _ in range(2):
         s = socket.socket(socket.AF_UNIX)
-        s.connect(b.path('run/tosrun/a.sock'))
+        s.connect(b.path('run/tos/a.sock'))
         fs.append(Front(s))
         fs[-1].send('attach 0 0 0 0 0')
         assert png_size(fs[-1].frame()) == (640, 480)
-    has(b.tosrun('--list', root=False)[0], 'attached')
+    has(b.tos('--list', root=False)[0], 'attached')
     fs[0].send('d left', 'd a')
     fs[1].send('d space')
     time.sleep(0.2)
@@ -2166,7 +2166,7 @@ def test_attach(b):
 
 def test_held(b):
     """keys of a front end that is not told when they come up (Emacs), and their repeat"""
-    b.tosrun('--background', '--id', 'h')
+    b.tos('--background', '--id', 'h')
     srv = socket.socket(socket.AF_UNIX)
     srv.bind(b.path('front'))
     srv.listen()
@@ -2188,7 +2188,7 @@ while (cnts.jiffies<t0+1700) {
     time.sleep(0.4)
     f.send('h A -', 'h b -')                                 # typed: the second one before the first is up
     time.sleep(0.4)
-    f.send('d up')                                           # held: TOSRUN repeats it
+    f.send('d up')                                           # held: TOS repeats it
     time.sleep(0.5)
     f.send('k 0')                                            # let go
     out = [l.split() for l in p.communicate(timeout=10)[0].decode().splitlines()]
@@ -2205,15 +2205,15 @@ while (cnts.jiffies<t0+1700) {
     f.file.close()
     f.sock.close()
     time.sleep(0.2)
-    has(b.tosrun('--list', root=False)[0], 'none')              # it goes on without
+    has(b.tos('--list', root=False)[0], 'none')              # it goes on without
 
 
 def test_emacs(b):
-    """lisp/tosrun-screen.el: who gets which key, in Emacs without a display"""
+    """lisp/tos-run.el: who gets which key, in Emacs without a display"""
     if not shutil.which('emacs'):
         return
-    p = subprocess.run(['emacs', '-Q', '--batch', '-l', os.path.join(ROOT, 'lisp', 'tosrun-screen.el'),
-                        '-l', os.path.join(ROOT, 'tests', 'tosrun-screen-tests.el'), '-f', 'ert-run-tests-batch-and-exit'],
+    p = subprocess.run(['emacs', '-Q', '--batch', '-l', os.path.join(ROOT, 'lisp', 'tos-run.el'),
+                        '-l', os.path.join(ROOT, 'tests', 'tos-run-tests.el'), '-f', 'ert-run-tests-batch-and-exit'],
                        capture_output=True, text=True, timeout=60, cwd=b.dir, stdin=subprocess.DEVNULL)
     assert p.returncode == 0, p.stderr
 
@@ -2264,7 +2264,7 @@ def main():
 
 
 if __name__ == '__main__':
-    # In a job that a script started with &, Ctrl-C is ignored, and TOSRUN
+    # In a job that a script started with &, Ctrl-C is ignored, and TOS
     # would do so as well, as it does with nohup.
     signal.signal(signal.SIGINT, signal.default_int_handler)
     main()

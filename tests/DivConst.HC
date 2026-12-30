@@ -2,7 +2,7 @@
 //rc: 0
 //expect: 115 divisors, 0 wrong
 //expect: busy: 5 of 5
-//TOSRUN's compiler divides by a constant with a multiplication.
+//TOS's compiler divides by a constant with a multiplication.
 I64 bad=0,divs=0;
 I64 vals[64],vals_num=0;
 I64 (*q1)(I64 x);

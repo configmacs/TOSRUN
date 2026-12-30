@@ -3,11 +3,11 @@
 
     tests/demos.py [-j N] [-s SECS] [-o DIR] [-a ARGS] [PATTERN ...]
 
-Each program runs for SECS seconds (default 6) as tosrun -e '#include
+Each program runs for SECS seconds (default 6) as tos -e '#include
 "::/Demo/Games/Talons.HC"' would run it, headless; a program that
-prints a compiler error or an exception, or takes TOSRUN down, is
+prints a compiler error or an exception, or takes TOS down, is
 reported with the first such line.  With -o, each program's text and a
-picture of the screen at the end go to DIR.  -a gives TOSRUN more options,
+picture of the screen at the end go to DIR.  -a gives TOS more options,
 like -a '--view=-200,-150,1040,780'.  PATTERNs (substrings of the
 TempleOS path, like Games/ or Talons) pick programs.
 
@@ -21,7 +21,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from scratch import Drives, TOSRUN
+from scratch import Drives, TOS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -32,7 +32,7 @@ DIRS = ['Demo', 'Demo/Games', 'Demo/Graphics', 'Demo/Asm', 'Demo/MultiCore',
         'Demo/Snd', 'Demo/Lectures', 'Demo/Dsk']
 APPS = 'Apps'          # Apps/X/Run.HC.Z
 KNOWN = {}
-BAD = re.compile(r'ERROR|Except:|Segmentation|Panic|Undefined|Unhandled|tosrun:|Fault:')
+BAD = re.compile(r'ERROR|Except:|Segmentation|Panic|Undefined|Unhandled|\btos:|Fault:')
 
 
 def programs(a_drive):
@@ -51,7 +51,7 @@ def programs(a_drive):
 
 
 def run(prog, secs, outdir, more, drives):
-    cmd = [TOSRUN, '--headless', '--cpus', '4', '--quit', str(secs)] + more + drives.args(more) + [
+    cmd = [TOS, '--headless', '--cpus', '4', '--quit', str(secs)] + more + drives.args(more) + [
            '-e', 'Cd("%s");#include "%s";' % (os.path.dirname(prog), prog)]
     name = prog.replace('::/', '').replace('/', '_')
     if outdir:

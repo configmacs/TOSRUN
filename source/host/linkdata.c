@@ -1,10 +1,10 @@
-/* linkdata.c --- tosrun -o: what a program's text speaks of.
+/* linkdata.c --- tos -o: what a program's text speaks of.
  *
  * TempleOS programs do not only run code, they read text as well: DolDoc's
  * commands, menus, the registry and PopUp() go through the lexer, some
  * through the whole compiler, while the program runs.  These look up
  * names, and no code refers to what they find.  So the words in the
- * program's strings are looked up here, in this TOSRUN's tables, as they
+ * program's strings are looked up here, in this TOS's tables, as they
  * would be if the program ran in it; what they name goes into the program,
  * with a copy of its entry for the program's own table.
  *
@@ -14,7 +14,7 @@
  *
  * Strings name files, too: those that are there go into the program
  * (kernel/file.c finds them where the host has none of that name). */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "../kernel/kernel.h"
 #include "../hc/hc.h"
 #include "host.h"
@@ -40,7 +40,7 @@ typedef struct Word {
   U8 in[2];                        /* found[] is in the program */
   CHash *found[2];                 /* what it names for Adam, and for the program */
   Sec *str;                        /* the word itself, as a constant */
-  Sec *from;                       /* the text that has it: for TOSRUN_LINK=why: */
+  Sec *from;                       /* the text that has it: for TOS_LINK=why: */
   I64 len, declared;               /* declared: in that text, by itself */
   char text[];
 } Word;
@@ -199,7 +199,7 @@ static void dim_ref(Sec *s, I64 pos, const CArrayDim *d) {
 
 static Sec *t_syms, *t_own, *t_dfts;
 
-/* The default value v is for an argument that was compiled in this TOSRUN.
+/* The default value v is for an argument that was compiled in this TOS.
  * Its value here is of no use to the program if it is an address, or if it
  * comes from a variable: then rt_dfts_set() does it. */
 static void dft_ref(Sec *s, CMemberLst *m, CMemberLst *n) {
@@ -529,7 +529,7 @@ U8 *link_dir, *link_cd;            /* the program's folder, and the current one 
 static Sec *t_files, *t_dir;
 static Bool said_files;
 
-/* The folders of a program are those of TOSRUN, with one difference: the one
+/* The folders of a program are those of TOS, with one difference: the one
  * its source is in is the one that it is started in, wherever that may be
  * (t_dir; file.c, host_resolve2()). */
 static const char *in_dir(const char *name) {
@@ -582,8 +582,8 @@ static void file_add(const char *full, I64 datetime, Bool own, Sec *from) {
     free(name);
   }
   if (!rel || *full != 'D') file_entry(full, b, size, datetime, from);
-  if (own || tosrun_verbose) {
-    host_log(said_files ? "tosrun:   %s" : "tosrun: the program has these files in it:\ntosrun:   %s", full);
+  if (own || tos_verbose) {
+    host_log(said_files ? "tos:   %s" : "tos: the program has these files in it:\ntos:   %s", full);
     said_files = TRUE;
   }
   if (FilesFindMatch((U8 *)full, (U8 *)"*.HC*;*.HH*;*.IN*;*.PRJ*;*.DD*;*.TXT*", 0)) {

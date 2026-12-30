@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tests/aot.py --- TempleOS's own compiler builds TempleOS, in TOSRUN: is each
+"""tests/aot.py --- TempleOS's own compiler builds TempleOS, in TOS: is each
 byte as in TempleOS?
 
     tests/aot.py [-i IMAGE] [PART ...]
@@ -13,7 +13,7 @@ binary   with the compiler that is in TempleOS, Compiler.BIN.Z, by Load();
          and with the one that this has just built
 tasks    the compiler, in eight tasks at the same time; and then in twelve
          that are killed at their work, one after the other
-patched  the compiler, in a TempleOS that has TOSRUN's patches
+patched  the compiler, in a TempleOS that has TOS's patches
 distro   a CD, with ::/Misc/DoDistro.HC: each file on it is as on the drive
 
 What comes out must be what TempleOS 5.03 itself makes of the same source.
@@ -35,10 +35,10 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 import qemu
-from scratch import ROOT, TOSRUN
+from scratch import ROOT, TOS
 
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from tosrunz import read_file  # noqa: E402
+from zfile import read_file  # noqa: E402
 
 SHA256 = {
     'Compiler.BIN': '4d8791a7f2077dc94bb4fecf03b7913fcfc2e9191abfedc80be90d66c4bec16d',
@@ -64,7 +64,7 @@ U0 Compiler(U8 *map,U8 *bin)
   "\nCompiler: %d errors\n",Cmp("/Compiler/Compiler",map,bin);
 }
 '''
-TOSRUN_START = 'Cd("C:/Home"); blkdev.ins_base0=0x170;\n' + START
+TOS_START = 'Cd("C:/Home"); blkdev.ins_base0=0x170;\n' + START
 SOURCE = r'''Compiler("C:/Tmp/Compiler.MAP.Z","C:/Tmp/Compiler.BIN.Z");
 Compiler("C:/Tmp/Compiler2.MAP.Z","C:/Tmp/Compiler2.BIN.Z");
 Kernel("C:/Tmp/Kernel.MAP.Z","C:/Tmp/Kernel.BIN.Z");
@@ -210,15 +210,15 @@ def cd(c, right, boot):
 def part(name, right):
     """The differences, and what it printed."""
     prog, says, files = PARTS[name]
-    top = tempfile.mkdtemp(prefix='tosrun-aot-')
+    top = tempfile.mkdtemp(prefix='tos-aot-')
     c, patch = os.path.join(top, 'C'), [] if name == 'patched' else ['--no-patch']
     try:
         root = ['--root', top]
-        subprocess.run([TOSRUN, '--install', c, '--light'] + root + patch, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        open(top + '/Prog.HC', 'w').write(TOSRUN_START + prog)
+        subprocess.run([TOS, '--install', c, '--light'] + root + patch, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        open(top + '/Prog.HC', 'w').write(TOS_START + prog)
         if name == 'distro':                # the CD does what tests/qemu.py asks for
             open(c + '/Home/Once.HC', 'w').write(qemu.ONCE)
-        p = subprocess.run([TOSRUN, '--headless', '--quit', '60'] + root + patch + [top + '/Prog.HC'],
+        p = subprocess.run([TOS, '--headless', '--quit', '60'] + root + patch + [top + '/Prog.HC'],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         out = p.stdout.decode('latin-1')
         bad = []

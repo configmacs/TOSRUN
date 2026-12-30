@@ -4,18 +4,18 @@
  * that it may use (port I/O for the emulated PC, CLI/STI, HLT, ...) fault,
  * and the signal handler (crash.c, rt/fault.c) has them done here. */
 #include "gregs.h"
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 I64 port_in(I64 port, I64 size);
 void port_out(I64 port, I64 val, I64 size);
 
-#ifdef TOSRUN_RT
-extern U8 *tosrun_idt[256] __attribute__((weak));
-#define IDT(n) (&tosrun_idt[0] ? tosrun_idt[n] : NULL)
+#ifdef TOS_RT
+extern U8 *tos_idt[256] __attribute__((weak));
+#define IDT(n) (&tos_idt[0] ? tos_idt[n] : NULL)
 #else
-extern U8 *tosrun_idt[256];        /* irq.c: what IntEntrySet() gave */
-#define IDT(n) tosrun_idt[n]
+extern U8 *tos_idt[256];        /* irq.c: what IntEntrySet() gave */
+#define IDT(n) tos_idt[n]
 #endif
 
 /* INT n for a vector with a handler (IntEntrySet): what the CPU does,

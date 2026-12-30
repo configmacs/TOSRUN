@@ -38,7 +38,7 @@
 #define TILE 64
 #define TILES (2 * LIM / TILE)
 #define TILE_BYTES (TILE * TILE)
-#define KEEP_STEP 8192                  /* tiles that get memory before TOSRUN looks how much there is: 32 MB */
+#define KEEP_STEP 8192                  /* tiles that get memory before TOS looks how much there is: 32 MB */
 #define CMAX (VIEW_MAX / FONT_WIDTH + 2)
 #define FAR (1LL << 40)
 
@@ -93,7 +93,7 @@ void canvas_init(void) {
   keep_st = reserve((size_t)TILES * TILES * sizeof(U64));
   if (!keep || !keep_st) {
     keep = NULL;
-    host_log("tosrun: no address space for the canvas: what gr.dc draws outside 640x480 will not stay");
+    host_log("tos: no address space for the canvas: what gr.dc draws outside 640x480 will not stay");
   }
 }
 
@@ -449,7 +449,7 @@ static U8 *keep_wr(I64 t) {
     }
     if (!(s & HAS_MEM) && !keep_more()) {
       static Bool said;
-      if (!said) host_log("tosrun: the canvas is full: what gr.dc draws outside 640x480 is lost until DCFill()");
+      if (!said) host_log("tos: the canvas is full: what gr.dc draws outside 640x480 is lost until DCFill()");
       said = TRUE;
       return NULL;
     }
@@ -1197,7 +1197,7 @@ char *scrn_text(void) {
 
 /* GrUpdateTextBG(): a frame starts. */
 void HostFrameStart(U32 *text_base, U16 *win_z_buf, U8 *keep_body, U8 *frame_body) {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   hooks_check();
 #endif
   base_text = text_base;
@@ -1221,7 +1221,7 @@ void HostFrameStart(U32 *text_base, U16 *win_z_buf, U8 *keep_body, U8 *frame_bod
   cells_fill(all, desktop_attr());
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 /* A program's desktop: TempleOS's colors, and in the status line, where the
  * pull-down menu comes from, the program's name. */
 extern const char rt_name[];

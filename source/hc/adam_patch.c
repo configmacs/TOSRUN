@@ -1,14 +1,14 @@
-/* adam_patch.c --- TOSRUN bodies for a few Adam functions.
+/* adam_patch.c --- TOS bodies for a few Adam functions.
  *
  * Adam is compiled from the native TempleOS files.  A few of its functions
- * program hardware that TOSRUN emulates at a different level: for instance
+ * program hardware that TOS emulates at a different level: for instance
  * GrUpdateVGAGraphics() copies the screen into the VGA planes through
- * ports, where TOSRUN gives the composited 8-bit frame to the host's
+ * ports, where TOS gives the composited 8-bit frame to the host's
  * window.  And MapFileLoad() must not give the C kernel the code offsets
  * of TempleOS's kernel.  For each function listed here the compiler skips
- * the TempleOS body and compiles the TOSRUN body in its place, so every
- * caller, compiled before or after, reaches the TOSRUN version; or, for a
- * "prepend" patch, keeps the TempleOS body and compiles the TOSRUN
+ * the TempleOS body and compiles the TOS body in its place, so every
+ * caller, compiled before or after, reaches the TOS version; or, for a
+ * "prepend" patch, keeps the TempleOS body and compiles the TOS
  * statements at its start.  A patch's declarations are compiled once, at
  * the top level, just before the function they serve.  And where a line
  * in the middle of a long function has to change, it is changed in the
@@ -45,10 +45,10 @@ static AdamPatch patches[] = {
     {"/Adam/DolDoc/DocNew.HC", "DocUnlock",
      "extern Bool HostDocUnlock(CDoc *doc);\n",
      "{return HostDocUnlock(doc);}\n"},
-    /* TOSRUN's heap has other lists: kernel/mem.c. */
+    /* TOS's heap has other lists: kernel/mem.c. */
     {"/Adam/AMem.HC", "HeapRep",
      "extern I64 HostHeapFree(CHeapCtrl *hc,I64 size);\n",
-     "{//TOSRUN: Report status of task's heap.\n"
+     "{//TOS: Report status of task's heap.\n"
      "  I64 i,cnt;\n"
      "  if (!task || task==Fs) {\n"
      "    \"Task can't HeapRep on self.\\n\";\n"
@@ -73,12 +73,12 @@ static AdamPatch patches[] = {
      "}\n"},
     {"/Adam/AMem.HC", "IsInHeapCtrl",
      "extern Bool HostHeapHas(CHeapCtrl *hc,U8 *a);\n",
-     "{//TOSRUN: Check addr if in HeapCtrl.\n"
+     "{//TOS: Check addr if in HeapCtrl.\n"
      "  return HostHeapHas(hc,a);\n"
      "}\n"},
     {"/Adam/AMem.HC", "HeapCtrlWalk",
      "extern Bool HostHeapOk(CHeapCtrl *hc);\n",
-     "{//TOSRUN: Check integrity of HeapCtrl.\n"
+     "{//TOS: Check integrity of HeapCtrl.\n"
      "  return HostHeapOk(hc);\n"
      "}\n"},
     {"/Adam/ABlkDev/ADskA.HC", "DelTreeDirs", "extern Bool HostIsLink(U8 *name);\n", "\n", TRUE},
@@ -99,7 +99,7 @@ static AdamPatch patches[] = {
      "extern U0 HostZBufStart();\n"
      "extern U0 HostZBufFill(CTask *task);\n"
      "extern U0 HostZBufEnd(U8 *uncovered);\n",
-     "{//TOSRUN: TempleOS's, and the same for the cells outside the 80x60.\n"
+     "{//TOS: TempleOS's, and the same for the cells outside the 80x60.\n"
      "  I64 i,z=1;\n"
      "  U16 *ptr;\n"
      "  CTask *task,*task1;\n"
@@ -129,8 +129,8 @@ static AdamPatch patches[] = {
     {"/Adam/Gr/GrScrn.HC", "GrUpdateTextBG",
      "extern U0 HostFrameStart(U32 *text_base,U16 *win_z_buf,U8 *keep,U8 *frame);\n"
      "#help_index \"Graphics/Scrn\"\n"
-     "public extern U0 ViewSet(I64 x,I64 y,I64 w,I64 h);//TOSRUN: the part of the canvas that shows.\n"
-     "public extern U0 ViewGet(I64 *x,I64 *y,I64 *w,I64 *h);//TOSRUN: the part of the canvas that shows.\n"
+     "public extern U0 ViewSet(I64 x,I64 y,I64 w,I64 h);//TOS: the part of the canvas that shows.\n"
+     "public extern U0 ViewGet(I64 *x,I64 *y,I64 *w,I64 *h);//TOS: the part of the canvas that shows.\n"
      "#help_index \"\"\n",
      "HostFrameStart(gr.text_base,gr.win_z_buf,gr.dc->body,gr.dc2->body);\n", TRUE},
     {"/Adam/Gr/GrScrn.HC", "DCBlotColor8",
@@ -183,7 +183,7 @@ static AdamPatch patches[] = {
      "", TRUE},
     {"/Adam/Win.HC", "WinHorz",
      "extern I64 HostWinLimit(I64 which);\n",
-     "{//TOSRUN: TempleOS's, but a window can go as far as the screen shows.\n"
+     "{//TOS: TempleOS's, but a window can go as far as the screen shows.\n"
      "  I64 d=right-left,lo=HostWinLimit(0),hi=HostWinLimit(1);\n"
      "  if (!task) task=Fs;\n"
      "  if (!TaskValidate(task)) return FALSE;\n"
@@ -206,7 +206,7 @@ static AdamPatch patches[] = {
      "}\n"},
     {"/Adam/Win.HC", "WinVert",
      NULL,
-     "{//TOSRUN: TempleOS's, but a window can go as far as the screen shows.\n"
+     "{//TOS: TempleOS's, but a window can go as far as the screen shows.\n"
      "  I64 d=bottom-top,lo=HostWinLimit(2),hi=HostWinLimit(3);\n"
      "  if (!task) task=Fs;\n"
      "  if (!TaskValidate(task)) return FALSE;\n"
@@ -231,7 +231,7 @@ static AdamPatch patches[] = {
     {"/Adam/Gr/GrScrn.HC", "GrUpdateVGAGraphics",
      "extern U0 HostScrnUpdate(U8 *src,Bool flush);\n"
      "extern U0 HostScrnUpdatePlanar(U8 *planes,Bool flush);\n",
-     "{//TOSRUN: the frame goes to the host's window (source/host/vga.c),\n"
+     "{//TOS: the frame goes to the host's window (source/host/vga.c),\n"
      "//not to the VGA planes.\n"
      "  Bool flush=LBtr(&sys_semas[SEMA_FLUSH_VGA_IMAGE],0);\n"
      "  if (gr.scrn_zoom==1)\n"
@@ -242,7 +242,7 @@ static AdamPatch patches[] = {
      "  }\n"
      "}\n"},
     {"/Adam/AHash.HC", "MapFileLoad", NULL,
-     "{//TOSRUN: TempleOS's, but debug info only for a module that is loaded.\n"
+     "{//TOS: TempleOS's, but debug info only for a module that is loaded.\n"
      "//The kernel and the compiler are the host program here: their map files\n"
      "//give source links (for Man and Ed), and their offsets no code.\n"
      "  U8 *st,*ptr,*name=ExtDft(filename,\"MAP.Z\"),\n"
@@ -304,16 +304,16 @@ static AdamPatch patches[] = {
      "  Free(absname);\n"
      "}\n"},
     {"/Adam/DolDoc/DocPutS.HC", "DocPutS",
-     "extern U0 TosrunDocPutS(CDoc *doc,U8 *st);\n",
-     "TosrunDocPutS(doc,st);//TOSRUN: the program's text, on stdout too (source/kernel/kbd.c).\n",
+     "extern U0 TosDocPutS(CDoc *doc,U8 *st);\n",
+     "TosDocPutS(doc,st);//TOS: the program's text, on stdout too (source/kernel/kbd.c).\n",
      TRUE},
     {"/Adam/DolDoc/DocFile.HC", "DocInsDoc",
-     "extern U0 TosrunDocInsDoc(CDoc *doc,CDoc *doc2);\n",
-     "TosrunDocInsDoc(doc,doc2);//TOSRUN: the program's text, on stdout too (source/kernel/kbd.c).\n",
+     "extern U0 TosDocInsDoc(CDoc *doc,CDoc *doc2);\n",
+     "TosDocInsDoc(doc,doc2);//TOS: the program's text, on stdout too (source/kernel/kbd.c).\n",
      TRUE},
     {"/Adam/ABlkDev/DskChk.HC", "DskChk",
      "extern I64 HostDrvChk(U8 drv_let);\n",
-     "{//TOSRUN: a host folder has no allocation map to check: there\n"
+     "{//TOS: a host folder has no allocation map to check: there\n"
      "//every file is read, and each compressed one expanded.\n"
      "  I64 errs;\n"
      "  CDrv *dv=Let2Drv(drv_let);\n"
@@ -330,7 +330,7 @@ static AdamPatch patches[] = {
      "  return errs;\n"
      "}\n"},
     {"/Adam/ABlkDev/DskChk.HC", "DrvView", NULL,
-     "{//TOSRUN: the host's file system allocates the blocks of a host\n"
+     "{//TOS: the host's file system allocates the blocks of a host\n"
      "//folder, and there is no allocation map to graph.\n"
      "  CDrv *dv=Let2Drv(drv_let);\n"
      "  if (dv->bd->type!=BDT_ATA)\n"
@@ -341,7 +341,7 @@ static AdamPatch patches[] = {
      "}\n"},
     {"/Adam/ABlkDev/DskChk.HC", "DrvUnused",
      "extern I64 HostDrvUnused(U8 drv_let);\n",
-     "{//TOSRUN: a host folder has no allocation bitmap to count: the free\n"
+     "{//TOS: a host folder has no allocation bitmap to count: the free\n"
      "//space of the file system it is on.\n"
      "  CDrv *dv=Let2Drv(drv_let);\n"
      "  if (dv->bd->type!=BDT_ATA)\n"
@@ -349,8 +349,8 @@ static AdamPatch patches[] = {
      "  return HostDrvUnused(drv_let);\n"
      "}\n"},
     {"/Adam/Opt/Boot/BootRAM.HC", "BootRAM", NULL,
-     "{//TOSRUN: the kernel is the host program; there is no Kernel.BIN to load.\n"
-     "  PrintErr(\"BootRAM: TOSRUN cannot soft-boot a kernel. Restart tosrun instead.\\n\");\n"
+     "{//TOS: the kernel is the host program; there is no Kernel.BIN to load.\n"
+     "  PrintErr(\"BootRAM: TOS cannot soft-boot a kernel. Restart tos instead.\\n\");\n"
      "}\n"},
 };
 
@@ -391,7 +391,7 @@ U8 *adam_patch_file(const U8 *name, U8 *src, I64 *size) {
     I64 o = strlen(edits[i].old), n = strlen(edits[i].new);
     U8 *at = memmem(src, *size, edits[i].old, o);
     if (!at) {                          /* the user's own version of the file */
-      host_log("tosrun: %s: no line \"%.*s\": TOSRUN's change there is left out", name, (int)strcspn(edits[i].old, "\n"),
+      host_log("tos: %s: no line \"%.*s\": TOS's change there is left out", name, (int)strcspn(edits[i].old, "\n"),
                edits[i].old);
       continue;
     }
@@ -431,13 +431,13 @@ void adam_patch_decl(CCmpCtrl *cc, const U8 *name) {
 }
 
 /* At the function's '{': if it is patched, skip the TempleOS body (the
- * token is left on its closing '}') and lex the TOSRUN body instead; after
+ * token is left on its closing '}') and lex the TOS body instead; after
  * that body the lexer returns to the file, after the skipped one. */
 void adam_patch_body(CCmpCtrl *cc, const U8 *name) {
   AdamPatch *a = patch_find(cc, name);
   if (!a) return;
   if (cc->token != '{') LexExcept(cc, (U8 *)"Expecting '{' at ");
-  if (a->prepend) {   /* "{" and the TOSRUN statements, then TempleOS's body after its '{' */
+  if (a->prepend) {   /* "{" and the TOS statements, then TempleOS's body after its '{' */
     U8 *buf = MStrPrint((U8 *)"{%s", (I64)a->body);
     LexIncludeStr(cc, cc->lex_include_stk->full_name, buf, FALSE);
     Lex(cc);

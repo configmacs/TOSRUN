@@ -1,6 +1,6 @@
 //test: the same with somebody at the debugger, whose prompt is that one too
 //args: --cpus 2 --type {WAIT:25000}
-//expect: tosrun: Unnamed Task: its command line doesn't work any more: it ends
+//expect: tos: Unnamed Task: its command line doesn't work any more: it ends
 //expect: it has ended: yes
 //rc: 0
 //secs: 30

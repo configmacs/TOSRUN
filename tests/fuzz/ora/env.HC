@@ -1,5 +1,5 @@
 U0 OMask()
-{//TOSRUN's own functions don't say that they change R8 and R9.
+{//TOS's own functions don't say that they change R8 and R9.
   CHashTable *t=Fs->hash_table; I64 i; CHashFun *f;
   while (t) {
     for (i=0;i<=t->mask;i++) {

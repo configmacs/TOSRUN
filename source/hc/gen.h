@@ -1,7 +1,7 @@
 /* gen.h --- shared by gen.c, which makes the code, regs.c, which says what
  * is kept in registers, and emit.c. */
-#ifndef TOSRUN_HC_GEN_H
-#define TOSRUN_HC_GEN_H
+#ifndef TOS_HC_GEN_H
+#define TOS_HC_GEN_H
 #include "prs_int.h"
 
 enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15 };

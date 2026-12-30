@@ -209,7 +209,7 @@ void LexAttachFile(CCmpCtrl *cc, const U8 *abs_filename) {
   U8 *src = lex_file_text(abs_filename, NULL, &d);
   if (!src) {
     static Bool said;
-    if (prog_host_file() && !said) host_log("tosrun: %s runs by itself; to include files from its folder, --mount the folder", prog_host_file());
+    if (prog_host_file() && !said) host_log("tos: %s runs by itself; to include files from its folder, --mount the folder", prog_host_file());
     said = TRUE;
     U8 *msg = MStrPrint((U8 *)"File not found: %s ", abs_filename);
     LexExcept(cc, msg);
@@ -726,7 +726,7 @@ void LexPutPos(CCmpCtrl *cc) {
 }
 
 void LexExcept(CCmpCtrl *cc, const U8 *str) {
-#ifdef TOSRUN_RT                   /* a program has no boot phase */
+#ifdef TOS_RT                   /* a program has no boot phase */
   const Bool boot = FALSE;
 #else
   const Bool boot = !Bt(&sys_run_level, RLf_ADAM_SERVER);
@@ -1383,7 +1383,7 @@ I64 Lex(CCmpCtrl *cc) {
             goto lex_end;
           case KW_EXE:
             if (!Lex(cc)) goto lex_end;
-#ifdef TOSRUN_RT                   /* a program that has this for expressions only */
+#ifdef TOS_RT                   /* a program that has this for expressions only */
             if (!prs_stream_blk) LexExcept(cc, (U8 *)"No #exe in this program at ");
 #endif
             prs_stream_blk(cc);
@@ -1586,7 +1586,7 @@ static const struct { const char *name; I64 kw; } keywords[] = {
     {"argpop", KW_ARGPOP}, {"noargpop", KW_NOARGPOP},
 };
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_INIT(40, Lex) { lex_init(); }
 #endif
 

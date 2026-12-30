@@ -1,14 +1,14 @@
 /* irq.c --- interrupts for tasks that do not yield.
  *
- * Scheduling is cooperative, as in TempleOS, and TOSRUN takes host input
+ * Scheduling is cooperative, as in TempleOS, and TOS takes host input
  * (keyboard, mouse) when CPU 0 passes through its scheduler.  On TempleOS
  * the keyboard and timer interrupts run whatever the CPU is doing, so
  * <CTRL-ALT-c> breaks out of `while (TRUE);`.  Here a thread watches the
  * CPUs.  When one has run the same task for a tick and there is work an
  * interrupt would do (input for CPU 0, a Break for the task), the CPU's
  * thread gets a signal.  If it was in TempleOS code, the handler makes
- * that code "call" tosrun_irq_entry (arch.S), which saves every register
- * and the FPU, runs tosrun_irq() as IRQ_TIMER and IRQKbd would, and
+ * that code "call" tos_irq_entry (arch.S), which saves every register
+ * and the FPU, runs tos_irq() as IRQ_TIMER and IRQKbd would, and
  * returns as IRET does.  In C code nothing happens until that returns to
  * TempleOS code (its thunk looks at irq_missed), or the next tick tries
  * again; and C functions that can take long call irq_poll().  Others go
@@ -45,7 +45,7 @@ enum { I_RIP = REG_RIP, I_RSP = REG_RSP, I_EFL = REG_EFL, I_TRAPNO = REG_TRAPNO 
 #undef REG_RSP
 #undef REG_RIP
 
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 Bool task_stack_ok(CTask *t, U64 rsp);
@@ -55,11 +55,11 @@ CTask *sysf_key_event(CTask *t);
 Bool host_irq_pending(void);
 void host_irq_poll(void);
 void kbd_irq_ret(I64 rip);
-void tosrun_irq_entry(void), tosrun_irq_entry_end(void);  /* arch.S */
-extern CTask *volatile tosrun_cpu_task[MP_PROCESSORS_NUM];
-#ifdef TOSRUN_RT                   /* a program has no debugger, and its HolyC code is not only in TempleOS's memory */
+void tos_irq_entry(void), tos_irq_entry_end(void);  /* arch.S */
+extern CTask *volatile tos_cpu_task[MP_PROCESSORS_NUM];
+#ifdef TOS_RT                   /* a program has no debugger, and its HolyC code is not only in TempleOS's memory */
 #define irq_dbg(num, frame) ((void)(num))
-#define tosrun_code(a) is_hc_code(a)
+#define tos_code(a) is_hc_code(a)
 #define c_code(a) FALSE
 #define c_locks() FALSE
 #undef SIGRTMIN
@@ -85,8 +85,8 @@ __thread volatile I32 irq_missed;               /* how many in a row came in C c
 static __thread volatile int irq_late;          /* one came while the task was in the debugger */
 static __thread volatile int irq_held;          /* how many came since they are off */
 #define IRQ_HELD (200000000 / IRQ_TICK_NS)      /* so many: that is no short lock */
-static __thread I64 irq_trap;                   /* I_BPT or I_SINGLE_STEP, for tosrun_irq */
-#ifndef TOSRUN_RT
+static __thread I64 irq_trap;                   /* I_BPT or I_SINGLE_STEP, for tos_irq */
+#ifndef TOS_RT
 static __thread U64 step_skip;                  /* resumed with TF here: not a step yet */
 static struct { U8 *addr; U8 val; CTask *task; } step_bp;     /* the one-shot INT3 */
 static I64 step_bp_lock;
@@ -96,10 +96,10 @@ static I64 step_bp_lock;
  *
  * An interrupt sent to a CPU, by vector: the CPU runs the handler
  * IntEntrySet() gave it at once, on whatever task it is running: here
- * the signal below makes it take it at once, in tosrun_irq(), or the CPU
+ * the signal below makes it take it at once, in tos_irq(), or the CPU
  * takes it when it next schedules, or wakes from halt. */
-extern U8 *tosrun_idt[256];
-void tosrun_int_call(U8 *hndlr);              /* arch.S */
+extern U8 *tos_idt[256];
+void tos_int_call(U8 *hndlr);              /* arch.S */
 void core_wake(CCPU *c);
 static U64 ipi_pending[MP_PROCESSORS_NUM][4];
 
@@ -117,8 +117,8 @@ void irq_ipi_run(void) {
     while (bits) {
       int b = __builtin_ctzll(bits);
       bits &= bits - 1;
-      U8 *h = __atomic_load_n(&tosrun_idt[w * 64 + b], __ATOMIC_ACQUIRE);
-      if (h) tosrun_int_call(h);
+      U8 *h = __atomic_load_n(&tos_idt[w * 64 + b], __ATOMIC_ACQUIRE);
+      if (h) tos_int_call(h);
     }
   }
 }
@@ -212,7 +212,7 @@ static void irq_take(U64 rip) {
     if (sys_ctrl_alt_flags & SYSF_KEYS) sysf_key_event(Fs);
   }
   in_irq = 0;
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   const Bool ends = Bt(&Fs->task_flags, TASKf_KILL_TASK) && !dbg_tells();
 #else
   const Bool ends = Bt(&Fs->task_flags, TASKf_KILL_TASK);
@@ -230,8 +230,8 @@ static void irq_take(U64 rip) {
 }
 
 /* The interrupt, on the interrupted task's stack. */
-void tosrun_irq(void) {
-  U64 *frame = *(U64 **)__builtin_frame_address(0);    /* tosrun_irq_entry's */
+void tos_irq(void) {
+  U64 *frame = *(U64 **)__builtin_frame_address(0);    /* tos_irq_entry's */
   if (irq_trap) {
     I64 num = irq_trap;
     irq_trap = 0;
@@ -247,10 +247,10 @@ void irq_poll(void) {
     irq_take((U64)__builtin_return_address(0));
 }
 
-#ifndef TOSRUN_RT
-static Bool tosrun_code(U64 a) { return mem_place(a); }
+#ifndef TOS_RT
+static Bool tos_code(U64 a) { return mem_place(a); }
 
-/* ------------------------------------------------------------ locks (tosrun.h) */
+/* ------------------------------------------------------------ locks (tos.h) */
 
 __thread HeldLock locks_held[LOCKS_MAX];
 __thread I32 locks_num;
@@ -277,21 +277,21 @@ void locks_drop(void) {
   }
 }
 
-/* TOSRUN's own: it is compiled without a red zone, for redirect(). */
+/* TOS's own: it is compiled without a red zone, for redirect(). */
 static Bool c_code(U64 a) {
   extern char __executable_start[], etext[];
   return a >= (U64)__executable_start && a < (U64)etext;
 }
 #endif
 
-/* The interrupted code "calls" tosrun_irq_entry.  Its frame goes well
+/* The interrupted code "calls" tos_irq_entry.  Its frame goes well
  * below RSP, as the CPU's would: [sp] = RIP, [sp+8] = RSP. */
 static void redirect(greg_t *g, U64 rip) {
   U64 rsp = g[I_RSP], *sp = (U64 *)(((rsp - 256) & ~15ULL) - 16);
   sp[0] = rip;
   sp[1] = rsp;
   g[I_RSP] = (U64)sp;
-  g[I_RIP] = (U64)tosrun_irq_entry;
+  g[I_RIP] = (U64)tos_irq_entry;
   g[I_EFL] &= ~TF;
 }
 
@@ -305,18 +305,18 @@ static void on_irq(int sig, siginfo_t *si, void *uc_) {
   if (hw_faulting(t)) irq_late = 1;
   if (!irq_can(t, g)) return;
   if (irqs_off(t, g[I_RSP])) irq_held++;                        /* it comes again */
-  else if (tosrun_code(rip) || (irq_missed > IRQ_LOST && !c_locks() && c_code(rip))) redirect(g, rip);
+  else if (tos_code(rip) || (irq_missed > IRQ_LOST && !c_locks() && c_code(rip))) redirect(g, rip);
   else irq_missed++;
 }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 /* ------------------------------------------------------------ break points, single steps */
 
 void irq_step_skip(U64 rip) { step_skip = rip; }
 
 /* Stop the task when it gets to addr: a one-shot INT3. */
 void irq_step_at(U8 *addr) {
-  if (!tosrun_code((U64)addr)) return;
+  if (!tos_code((U64)addr)) return;
   spin_lock_bit(&step_bp_lock, 0);
   if (step_bp.addr) *step_bp.addr = step_bp.val;
   step_bp.addr = addr;
@@ -328,7 +328,7 @@ void irq_step_at(U8 *addr) {
 
 /* Did a CALL just put this return address on the stack? */
 static Bool after_call(U8 *ret) {
-  return tosrun_code((U64)ret - 8) && (ret[-5] == 0xE8 || ret[-2] == 0xFF || ret[-3] == 0xFF || ret[-3] == 0x41 ||
+  return tos_code((U64)ret - 8) && (ret[-5] == 0xE8 || ret[-2] == 0xFF || ret[-3] == 0xFF || ret[-3] == 0x41 ||
                                     ret[-6] == 0xFF || ret[-7] == 0xFF);
 }
 
@@ -359,18 +359,18 @@ Bool irq_trap_sig(greg_t *g) {
       }
       return TRUE;
     }
-    if (!tosrun_code((U64)bp) || in_irq || !task_stack_ok(t, g[I_RSP]) || hw_faulting(t)) return FALSE;
+    if (!tos_code((U64)bp) || in_irq || !task_stack_ok(t, g[I_RSP]) || hw_faulting(t)) return FALSE;
     irq_trap = I_BPT;
     redirect(g, (U64)bp);           /* irq_dbg gives Fault2 RIP past it */
     return TRUE;
   }
   if (g[I_TRAPNO] != I_SINGLE_STEP || !(g[I_EFL] & TF)) return FALSE;
-  if (rip >= (U64)tosrun_irq_entry && rip < (U64)tosrun_irq_entry_end) return TRUE;  /* on the way back */
-  if (rip == step_skip) {                       /* the jump back from tosrun_irq_entry */
+  if (rip >= (U64)tos_irq_entry && rip < (U64)tos_irq_entry_end) return TRUE;  /* on the way back */
+  if (rip == step_skip) {                       /* the jump back from tos_irq_entry */
     step_skip = 0;
     return TRUE;
   }
-  if (!tosrun_code(rip) || thunk_start((U8 *)rip)) {   /* stepped into C: step over it */
+  if (!tos_code(rip) || thunk_start((U8 *)rip)) {   /* stepped into C: step over it */
     U8 *ret = *(U8 **)g[I_RSP];
     g[I_EFL] &= ~TF;
     if (after_call(ret)) irq_step_at(ret);
@@ -394,7 +394,7 @@ Bool irq_hog(void) { return in_irq && !CPU_NUM && stuck[0] * IRQ_TICK_NS > 50000
 static Bool irq_work(I64 num) {
   if (!num && HAS_KEYS && (host_irq_pending() || sys_ctrl_alt_flags & SYSF_KEYS)) return TRUE;
   if (irq_ipi_pending(num) || mend_due[num]) return TRUE;
-  CTask *t = tosrun_cpu_task[num];
+  CTask *t = tos_cpu_task[num];
   return t && (t->rip || Bt(&t->task_flags, TASKf_KILL_TASK));
 }
 
@@ -408,8 +408,8 @@ static void *irq_thread(void *arg) {
       U64 n = __atomic_load_n(&cpu_structs[i].swap_cnter, __ATOMIC_RELAXED);
       pthread_t th;
       stuck[i] = n == last[i] ? stuck[i] + 1 : 0;
-#ifndef TOSRUN_RT
-      if (stuck[i] % (1000000000 / IRQ_TICK_NS) == 99 && tosrun_cpu_task[i] && !hw_faulting(tosrun_cpu_task[i])) mend_due[i] = TRUE;
+#ifndef TOS_RT
+      if (stuck[i] % (1000000000 / IRQ_TICK_NS) == 99 && tos_cpu_task[i] && !hw_faulting(tos_cpu_task[i])) mend_due[i] = TRUE;
 #endif
       if (n != last[i])                         /* it is scheduling: nothing stuck */
         last[i] = n;
@@ -424,10 +424,10 @@ int irq_signal(void) { return irq_sig; }
 
 /* After the CPUs are started. */
 void irq_init(void) {
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   RT_NEED(irq_poll);
   RT_NEED(irq_cli);
-  RT_NEED(tosrun_irq_ret);
+  RT_NEED(tos_irq_ret);
 #endif
   if (irq_sig) return;
   irq_sig = SIGRTMIN + 3;
@@ -445,13 +445,13 @@ void irq_init(void) {
   sigfillset(&all);
   pthread_sigmask(SIG_BLOCK, &all, &old);       /* the watcher takes no signals */
   if (pthread_create(&th, &at, irq_thread, NULL))
-    host_log("tosrun: can't start a thread: no interrupts for tasks that don't yield");
+    host_log("tos: can't start a thread: no interrupts for tasks that don't yield");
   pthread_sigmask(SIG_SETMASK, &old, NULL);
   pthread_attr_destroy(&at);
 }
 
 /* Programs need it for their window's keys and mouse, and for MPInt(). */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_INIT(62, rt_gfx) { irq_init(); }
 RT_INIT(62, irq_ipi) { irq_init(); }
 #endif

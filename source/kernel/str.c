@@ -1,5 +1,5 @@
 /* str.c --- TempleOS string and character routines (Kernel/StrA.HC, StrB.HC). */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 /* Bitmaps go to 0-511 so Lex() can test token codes (StrA.HC). */
@@ -46,7 +46,7 @@ I64 StrLen(const U8 *s) { return s ? (I64)strlen((const char *)s) : 0; }
 
 /* StrCmp() and friends are TempleOS's assembly routines (StrA.HC): they
  * return -1, 0 or 1, compare unsigned bytes, and count N as unsigned.
- * TempleOS faults on a NULL string; TOSRUN takes it as "". */
+ * TempleOS faults on a NULL string; TOS takes it as "". */
 static inline I64 sign(int i) { return (i > 0) - (i < 0); }
 
 I64 StrCmp(const U8 *st1, const U8 *st2) {
@@ -480,7 +480,7 @@ ai_cont:
 F64 Str2F64(const U8 *src, U8 **_end_ptr) {
   I64 i, j, k, ch;
   F64 d;
-  Bool neg = FALSE, neg_e = FALSE, fix = tosrun_fix[FIX_FLOAT_LITERALS];
+  Bool neg = FALSE, neg_e = FALSE, fix = tos_fix[FIX_FLOAT_LITERALS];
   DecNum num;
   num.n = num.e = 0;
   ch = *src++;

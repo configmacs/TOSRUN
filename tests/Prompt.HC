@@ -1,8 +1,8 @@
 //test: a terminal's list of jobs written over: once, it goes on; for ever, it ends
 //args: --cpus 2
-//expect: tosrun: Unnamed Task: its jobs were written over: some are lost
+//expect: tos: Unnamed Task: its jobs were written over: some are lost
 //expect: it goes on: yes
-//expect: tosrun: Unnamed Task: its command line doesn't work any more: it ends
+//expect: tos: Unnamed Task: its command line doesn't work any more: it ends
 //expect: it has ended: yes
 //rc: 0
 //secs: 30

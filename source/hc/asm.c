@@ -12,7 +12,7 @@
  * then copied to its place; the absolute addresses in it are noted, to
  * move with it.
  *
- * TOSRUN runs TempleOS code in user mode.  CLI and STI stay what they
+ * TOS runs TempleOS code in user mode.  CLI and STI stay what they
  * are: the host traps them and crash.c does them (nothing to hold off at
  * ring 0, a #GP at ring 3), about a microsecond each.  HLT assembles to
  * PAUSE: idle loops spin on it.
@@ -119,7 +119,7 @@ static void PrintWarnC(const U8 *fmt, I64 a, I64 b, I64 c) {
 
 /* ------------------------------------------------------------ expressions */
 
-/* IsLexExpression2Bin: compile one operand expression.  For tosrun -o the
+/* IsLexExpression2Bin: compile one operand expression.  For tos -o the
  * address of the symbol in it goes along with its abs_cnts, in externs,
  * which nobody looks at any more: LABEL-16 is no address in LABEL's
  * block. */
@@ -384,7 +384,7 @@ static void AsmUnresolvedAdd(CCmpCtrl *cc, U8 *machine_code, I64 type, I64 rip, 
   }
 }
 
-/* The symbol whose address it is, for tosrun -o. */
+/* The symbol whose address it is, for tos -o. */
 #define AAT_SYM(a) (*(U32 *)&(a)->pad[3])
 
 static void aot_abs_add(CAOTCtrl *aotc, I64 type, U32 sym) {
@@ -397,7 +397,7 @@ static void aot_abs_add(CAOTCtrl *aotc, I64 type, U32 sym) {
 }
 
 /* A CAOTAbsAddr.type: the address of something else, final already; noted
- * for tosrun -o. */
+ * for tos -o. */
 #define AAT_NOTE 0x80
 
 static Bool AsmStoreNum(CCmpCtrl *cc, CAsmNum2 *num2, I64 cnt, Bool U8_avail) {
@@ -539,7 +539,7 @@ static Bool rex_needed(CAOTCtrl *aotc, CAsmIns *c, CInst *tmpins, CAsmArg *tmpa1
  * a register that the instruction doesn't use.  All registers and flags are
  * then as in TempleOS. */
 
-#define AAT_FS 0x40                /* CAOTAbsAddr.type: tls_off_task, for tosrun -o */
+#define AAT_FS 0x40                /* CAOTAbsAddr.type: tls_off_task, for tos -o */
 #define AAT_GS 0x41                /* tls_off_cpu */
 
 static void asm_bytes(CCmpCtrl *cc, I64 n, const U8 *b) {
@@ -1528,7 +1528,7 @@ static void CmpLoadDefines(void) {
 }
 
 /* AsmHashLoad: registers, opcodes and asm keywords from OpCodes.DD.
- * Its KEYWORD lines are the HolyC keywords, which TOSRUN has already. */
+ * Its KEYWORD lines are the HolyC keywords, which TOS has already. */
 void asm_init(void) {
   CmpLoadDefines();
   cmp.size_arg_mask[0] = 0x3FF0FFFFFELL;
@@ -1540,7 +1540,7 @@ void asm_init(void) {
   I64 size = 0;
   U8 *buf = FileRead((U8 *)"::/Compiler/OpCodes.DD", &size, NULL);
   if (!buf) {
-    tosrun_dbg("asm: ::/Compiler/OpCodes.DD not found: no assembler\n");
+    tos_dbg("asm: ::/Compiler/OpCodes.DD not found: no assembler\n");
     return;
   }
   I64 size_max = offsetof(CHashOpcode, ins) + sizeof(CInst) * 32;
@@ -1642,12 +1642,12 @@ void asm_init(void) {
       Lex(cc);   /* skip ; */
     }
   } KCATCH {
-    if (Fs->except_ch == CH8("OutMem")) {          /* half of the names would do harm: TOSRUN doesn't start */
+    if (Fs->except_ch == CH8("OutMem")) {          /* half of the names would do harm: TOS doesn't start */
       free(tmpo_max);
       CmpCtrlDel(cc);
       rethrow();
     }
-    tosrun_dbg("asm: error loading OpCodes.DD\n");
+    tos_dbg("asm: error loading OpCodes.DD\n");
   } KEND
   free(tmpo_max);
   CmpCtrlDel(cc);

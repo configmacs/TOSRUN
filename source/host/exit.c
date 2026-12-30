@@ -1,6 +1,6 @@
-/* exit.c --- the end of TOSRUN, from any thread. */
+/* exit.c --- the end of TOS, from any thread. */
 #include "../kernel/gregs.h"
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <pthread.h>
 #include <signal.h>
@@ -10,25 +10,25 @@
 static void (*fns[FNS])(void);
 static int nfns;
 
-/* Have fn called when TOSRUN ends; the last one first. */
-void tosrun_at_exit(void (*fn)(void)) {
+/* Have fn called when TOS ends; the last one first. */
+void tos_at_exit(void (*fn)(void)) {
   if (nfns < FNS) fns[nfns++] = fn;
 }
 
-void tosrun_cleanup(void) {
+void tos_cleanup(void) {
   while (nfns) fns[--nfns]();
 }
 
-static sigset_t ends;               /* the signals that end TOSRUN */
+static sigset_t ends;               /* the signals that end TOS */
 static volatile int ended_by;
 static volatile Bool hurry;        /* somebody wants the end: no more waiting for who reads stdout */
 
-/* End TOSRUN.  The other threads still run, TempleOS's CPUs and the window's,
+/* End TOS.  The other threads still run, TempleOS's CPUs and the window's,
  * so the exit handlers of the C library and of others are skipped: they
  * would take things away from under them.  Clean-up that hangs or faults
- * does not keep TOSRUN from ending; a reader of stdout that takes its time
- * does (tosrun FILE.HC | less), until a signal comes or the window is closed. */
-void tosrun_exit(int status) {
+ * does not keep TOS from ending; a reader of stdout that takes its time
+ * does (tos FILE.HC | less), until a signal comes or the window is closed. */
+void tos_exit(int status) {
   static pthread_t by;
   static volatile int by_set;
   static int busy;
@@ -41,7 +41,7 @@ void tosrun_exit(int status) {
   for (int i = 0; !std_wait(0.1) && i < 10; i += hurry) {}
   signal(SIGALRM, SIG_DFL);
   alarm(10);
-  tosrun_cleanup();
+  tos_cleanup();
   std_wait(hurry ? 0.1 : 1);
   if (std_failed && !status) status = 1;
   std_end();
@@ -56,31 +56,31 @@ void tosrun_exit(int status) {
 
 /* TempleOS did not come up, and will not. */
 void no_start(const char *why) {
-  host_log("tosrun: TempleOS did not start: %s", why);
-  tosrun_exit(1);
+  host_log("tos: TempleOS did not start: %s", why);
+  tos_exit(1);
 }
 
 /* The user closes it. */
-void tosrun_close(void) {
+void tos_close(void) {
   hurry = TRUE;
-  tosrun_exit(0);
+  tos_exit(0);
 }
 
-void tosrun_exit_sig(int sig) {
+void tos_exit_sig(int sig) {
   ended_by = sig;
   hurry = TRUE;
-  tosrun_exit(128 + sig);
+  tos_exit(128 + sig);
 }
 
 static void *signal_main(void *arg) {
   int sig;
   (void)arg;
   while (sigwait(&ends, &sig)) {}
-  tosrun_exit_sig(sig);
+  tos_exit_sig(sig);
   return NULL;
 }
 
-/* Ctrl-C in the terminal, kill, and the terminal's end: TOSRUN ends as when
+/* Ctrl-C in the terminal, kill, and the terminal's end: TOS ends as when
  * its window is closed.  One thread waits for them; called before there
  * are others, which inherit that they don't get them. */
 void signals_init(void) {
@@ -96,7 +96,7 @@ void signals_init(void) {
     pthread_sigmask(SIG_UNBLOCK, &ends, NULL);
     return;
   }
-  pthread_setname_np(t, "tosrun-signals");
+  pthread_setname_np(t, "tos-signals");
   pthread_detach(t);
 }
 

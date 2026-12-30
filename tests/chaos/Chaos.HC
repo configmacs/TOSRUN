@@ -1,6 +1,6 @@
 //For tests/chaos.py: calls functions of the kernel and of Adam with nonsense, each in a task of its own.
 //SEED, FROM and CNT are #defined by the file that includes this one.  Never run it but through chaos.py:
-//it may delete files wherever TOSRUN can write.
+//it may delete files wherever TOS can write.
 Option(OPTf_WARN_UNUSED_VAR,OFF);
 #define ARGS_MAX 24
 #define STRS 23
@@ -53,7 +53,7 @@ class CCall
 U8 *kinds=DefineLstLoad("ST_CHAOS","num\0str\0rnd\0zero\0obj\0Fs\0victim\0dead\0gone\0f64\0");
 CTask *victim=NULL,*dead=NULL;
 
-//Never: they end TOSRUN or the test by what they are for, or write as far as they are told.
+//Never: they end TOS or the test by what they are for, or write as far as they are told.
 U8 *deny="DocHighlight RepInU8 RepInU16 RepInU32 RepInU64 Unmount HomeSet EdLite EdLiteFileLine Reboot SysHlt Dbg Panic Fault2 SysDbg G G2 S BptS B2 PutExcept _TASK_END_NOW _YIELD "
 "HiMemCpy MemSet MemSetU16 MemSetU32 MemSetU64 MemCpy HostDrvMount HostScrnShot HostDrvUnused "
 "BlkDevsRelease DrvsRelease DrvBlkDevDel DrvDel BlkDevDel DrvEnable DrvMap DrvMakeFreeSlot "

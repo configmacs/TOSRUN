@@ -21,9 +21,9 @@ U0 ODefs(U8 *names) {//"A B C": they become O_A O_B O_C
 OPut("Option(OPTf_WARN_UNUSED_VAR,OFF);");
 OFile("::/Ora/types.HC");
 //FS and GS belong to the C library here: Fs and Gs become calls
-CTask *TosrunFs() {return Fs;}
-CCPU *TosrunGs() {return Gs;}
+CTask *TosFs() {return Fs;}
+CCPU *TosGs() {return Gs;}
 OPut("CTask *(*o_fs)(); CCPU *(*o_gs)();");
-{CHashGlblVar *o_v=HashFind("o_fs",o_hash,HTT_GLBL_VAR); *o_v->data_addr(I64 *)=&TosrunFs; o_v=HashFind("o_gs",o_hash,HTT_GLBL_VAR); *o_v->data_addr(I64 *)=&TosrunGs;}
+{CHashGlblVar *o_v=HashFind("o_fs",o_hash,HTT_GLBL_VAR); *o_v->data_addr(I64 *)=&TosFs; o_v=HashFind("o_gs",o_hash,HTT_GLBL_VAR); *o_v->data_addr(I64 *)=&TosGs;}
 OPut("#define Fs ((*o_fs)())\n#define Gs ((*o_gs)())\n");
 {CHashExport *o_e=HashFind("SYS_POW",adam_task->hash_table,HTT_EXPORT_SYS_SYM); if (o_e && !o_e->val) HashRemDel(o_e,adam_task->hash_table);}

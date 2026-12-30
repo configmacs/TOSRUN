@@ -1,8 +1,8 @@
-/* main.c --- TOSRUN boot.
+/* main.c --- TOS boot.
  *
  * Like TempleOS's boot: set up memory and the Adam task, register the
  * kernel's symbols, then compile and run HolyC. */
-#include "tosrun.h"
+#include "tos.h"
 #include "kernel/kernel.h"
 #include "hc/hc.h"
 #include "host/host.h"
@@ -39,10 +39,10 @@ static void *quit_thread(void *arg) {
     ;
   if (opts.dump) crash_dump_all();
   if (opts.nprogs && (opts.output || !__atomic_load_n(&first_job.begun, __ATOMIC_ACQUIRE))) {
-    host_log("tosrun: --quit %g: time was up before the program %s", opts.quit, opts.output ? "was made" : "began");
-    tosrun_exit(1);
+    host_log("tos: --quit %g: time was up before the program %s", opts.quit, opts.output ? "was made" : "began");
+    tos_exit(1);
   }
-  tosrun_exit(steps_failed);
+  tos_exit(steps_failed);
 }
 
 /* ------------------------------------------------------------ the drives */
@@ -62,8 +62,8 @@ static void drives_init(void) {
   const Bool own = opts.boot == 'C';             /* not one of the user's folders */
   char **const drive = &opts.drives[opts.boot - 'A'];
   if (!opts.root) {
-    char *e = getenv("TOSRUN_ROOT");
-    if (e && !(opts.root = realpath(e, NULL))) host_die("TOSRUN_ROOT %s: %s", e, strerror(errno));
+    char *e = getenv("TOS_ROOT");
+    if (e && !(opts.root = realpath(e, NULL))) host_die("TOS_ROOT %s: %s", e, strerror(errno));
     if (!e) opts.root = host_user_dir();
   }
   if (opts.install) install_to(opts.install, opts.light);
@@ -71,14 +71,14 @@ static void drives_init(void) {
   if (opts.boot < 'C') host_die("--boot %c: %c: is in memory, and empty at the start", opts.boot, opts.boot);
   if (opts.boot > 'L') host_die("--boot %c: the letters are C to L", opts.boot);
   if (!own && !*drive) host_die("--boot %c: nothing is mounted as %c:; use --mount %c:DIR", opts.boot, opts.boot, opts.boot);
-  if (!own && !bootable(*drive)) host_die("no TempleOS on %c: (%s); tosrun --install DIR puts it in a folder", opts.boot, *drive);
+  if (!own && !bootable(*drive)) host_die("no TempleOS on %c: (%s); tos --install DIR puts it in a folder", opts.boot, *drive);
 
   if (opts.reset) install_c(opts.root, opts.light, C_RESET);
   Bool run = opts.nprogs || opts.nsteps || opts.boot_given || opts.exit_shot || opts.quit > 0;
   for (int i = 0; i < 26; i++) run |= opts.drives[i] != NULL;
   if ((opts.install || opts.reset) && !run) exit(0);
 
-  /* The first start makes C:, unless TOSRUN boots from another drive: then
+  /* The first start makes C:, unless TOS boots from another drive: then
    * only if --light or --full asks for it.  With --install and
    * --factory-reset, those are about what these make. */
   const Bool asked = (opts.light || opts.full) && !opts.install && !opts.reset;
@@ -89,7 +89,7 @@ static void drives_init(void) {
     opts.drives['C' - 'A'] = realpath(c, NULL);
     if (own && !*drive) host_die("can't open C: (%s): %s", c, strerror(errno));
   }
-  if (own && !bootable(*drive)) host_die("no TempleOS on C: (%s); tosrun --factory-reset installs it again", *drive);
+  if (own && !bootable(*drive)) host_die("no TempleOS on C: (%s); tos --factory-reset installs it again", *drive);
   if (own || host_is_installed(*drive)) {
     char name[3] = {opts.boot, ':', 0};
     patches_hold(*drive, name);
@@ -98,10 +98,10 @@ static void drives_init(void) {
 
 /* ------------------------------------------------------------ programs */
 
-/* tosrun file.HC: once TempleOS is up, the programs run in a terminal of
- * their own (kernel/prog.c), and TOSRUN ends when they do. */
+/* tos file.HC: once TempleOS is up, the programs run in a terminal of
+ * their own (kernel/prog.c), and TOS ends when they do. */
 static void first_over(HostJob *j) {
-  if (!opts.background) tosrun_exit(j->status | steps_failed);
+  if (!opts.background) tos_exit(j->status | steps_failed);
 }
 
 static void first_start(void) {
@@ -166,10 +166,10 @@ static void boot(void) {
 
 static void exit_shot(void) {
   if (opts.exit_shot && !HostScrnShot((U8 *)opts.exit_shot))
-    host_log("tosrun: can't write %s: %s", opts.exit_shot, strerror(errno));
+    host_log("tos: can't write %s: %s", opts.exit_shot, strerror(errno));
 }
 
-/* There is a stdin, a stdout and a stderr: a file that TOSRUN opens would
+/* There is a stdin, a stdout and a stderr: a file that TOS opens would
  * take the place of one that is closed, and get the text meant for it.
  * And as many files can be open as the host has for whoever asks: it
  * begins with 1024. */
@@ -183,7 +183,7 @@ static void fds_init(void) {
   setrlimit(RLIMIT_NOFILE, &l);
 }
 
-/* The host's heap begins right behind TOSRUN, where a program's pointer that
+/* The host's heap begins right behind TOS, where a program's pointer that
  * has lost its upper byte can lead.  Where it can't grow malloc() takes its
  * memory elsewhere: high up, out of their reach.  From there nothing goes
  * back to the host, but for large blocks, which are mappings of their own:
@@ -195,7 +195,7 @@ static void heap_away(void) {
   (void)!mmap((void *)end, 0x1000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 }
 
-/* The CPUs that TOSRUN may run on: taskset or a container can allow fewer than there are. */
+/* The CPUs that TOS may run on: taskset or a container can allow fewer than there are. */
 static int cpus_allowed(void) {
   static cpu_set_t sets[8];
   const I64 n = sched_getaffinity(0, sizeof sets, sets) ? sysconf(_SC_NPROCESSORS_ONLN) : CPU_COUNT_S(sizeof sets, sets);
@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
   if (opts.list || opts.ncloses || opts.to) {
     int res = client_main();
     if (!fflush(stdout) && !ferror(stdout)) return res;
-    fputs("tosrun: can't write to stdout\n", stderr);
+    fputs("tos: can't write to stdout\n", stderr);
     return 1;
   }
   drives_init();
@@ -227,11 +227,11 @@ int main(int argc, char **argv) {
     if (why) host_die("%s", why);
   } else if (!host_headless && video_possible()) {
     const char *why = video_show(NULL);
-    if (why) host_log("tosrun: %s; running without it", why);
+    if (why) host_log("tos: %s; running without it", why);
   }
   snd_start();
-  tosrun_at_exit(snd_stop);
-  tosrun_at_exit(exit_shot);
+  tos_at_exit(snd_stop);
+  tos_at_exit(exit_shot);
 
   host_syms_init();     /* before crash_init: crash reports name C code */
   crash_init();

@@ -1,8 +1,8 @@
 /* emit.h --- the code that is being made (emit.c), and the x86-64
  * instructions that gen.c puts into it.
  */
-#ifndef TOSRUN_HC_EMIT_H
-#define TOSRUN_HC_EMIT_H
+#ifndef TOS_HC_EMIT_H
+#define TOS_HC_EMIT_H
 #include "gen.h"
 
 typedef struct Reloc { U32 pos; I64 target; } Reloc;
@@ -326,7 +326,7 @@ static inline void jump_here(Code *c, I64 from) { c->buf[from - 1] = (U8)(c->len
 
 static inline void call_abs(Code *c, const void *target) {
   const I64 t = (I64)target;
-  if (fits32(t)) {         /* all TOSRUN code is in the low region or the binary */
+  if (fits32(t)) {         /* all TOS code is in the low region or the binary */
     U8 *b = ins(c);
     *b++ = 0xE8;
     code_rel(c, b - c->buf, t);

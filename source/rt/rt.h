@@ -1,13 +1,13 @@
-/* rt.h --- TOSRUN's kernel in the programs that tosrun -o makes.
+/* rt.h --- TOS's kernel in the programs that tos -o makes.
  *
- * Such a program has no TOSRUN around it, so it brings the parts of the
+ * Such a program has no TOS around it, so it brings the parts of the
  * kernel that it uses: the C code of source/kernel and source/hc, compiled
- * a second time with TOSRUN_RT defined, and that of source/rt, which takes
+ * a second time with TOS_RT defined, and that of source/rt, which takes
  * the place of source/host and of the C library.  source/host/link.c picks
  * the parts, function by function, by what refers to what.  These macros
  * tell it more than the code itself does. */
-#ifndef TOSRUN_RT_H
-#define TOSRUN_RT_H
+#ifndef TOS_RT_H
+#define TOS_RT_H
 
 /* The function this is in needs sym, though the code does not show it:
  * other files call sym only if the program has it (RT_WEAK). */
@@ -68,7 +68,7 @@ static inline U8 *prog_host_file(void) { return NULL; }
 static inline void prog_cmd_line(void) {}
 static inline void prog_typed(const U8 *st) {}
 static inline Bool prog_unattended(void) { return TRUE; }
-#define tosrun_dbg(...) ((void)0)
+#define tos_dbg(...) ((void)0)
 
 /* ------------------------------------------------------------ source/rt */
 
@@ -76,7 +76,7 @@ extern CTask *rt_task;             /* the program's */
 void rt_timer(void);               /* sched.c: jiffies tick by themselves from now on */
 void rt_tsc(void);                 /* glbls.c: measure cnts.time_stamp_freq */
 void rt_show(void);                /* x11.c: there is something new to show */
-void rt_signals(void);             /* main.c: one that ends the program goes through tosrun_exit() from now on */
+void rt_signals(void);             /* main.c: one that ends the program goes through tos_exit() from now on */
 const U8 *rt_fun_at(const U8 *addr, I64 *off);     /* the HolyC function there, or NULL */
 void *rt_fun(const U8 *name);      /* ... of that name */
 #endif

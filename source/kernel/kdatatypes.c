@@ -2,11 +2,11 @@
  * vectors and FIFOs.
  *
  * TempleOS guards a FIFO with CLI: its producer is an interrupt on the
- * same CPU.  In TOSRUN interrupts are delivered between tasks on CPU 0 (see
+ * same CPU.  In TOS interrupts are delivered between tasks on CPU 0 (see
  * kbd.c), so a FIFO has one producer and one consumer at a time and
  * needs no lock; the pointers are still read and written atomically so
  * a FIFO shared across CPUs stays consistent. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 void LinkedLstDel(U8 **_lst) {

@@ -21,7 +21,7 @@
  * a heap's lock, never the other way round.  Scheduling is cooperative,
  * so a task is never switched out while it holds either.
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/obj.h"
 #include "../host/host.h"
@@ -208,7 +208,7 @@ static I64 ram_size(void) { return (I64)sysconf(_SC_PHYS_PAGES) * (I64)PAGE; }
 
 static void ram_init(void) {
   ram_spare = ClampI64(ram_size() / 64, 64L << 20, 512L << 20);
-#ifdef TOSRUN_RT                     /* most programs need little, and start at once */
+#ifdef TOS_RT                     /* most programs need little, and start at once */
   ram_note(0, ram_size() - ram_spare - SYS_RESERVE);
 #else
   ram_note(0, ram_left(NULL) - SYS_RESERVE);
@@ -222,7 +222,7 @@ static void ram_init(void) {
  * between, can't be read or written: a program that writes on and on past
  * its own memory faults before it gets to the system's.
  *
- * Pages go in runs.  What is known about them is in tables of TOSRUN's own,
+ * Pages go in runs.  What is known about them is in tables of TOS's own,
  * by the number of the page: a program can write over all that is in
  * TempleOS's memory.  The first page of a run has its length, and is in a
  * list: of the runs of its heap, or of the free ones of about its size.
@@ -292,11 +292,11 @@ static Bool tables_map(U64 n) {
  * an offset leads to what is below that, and the host's libraries look for
  * room above. */
 static Bool code_map(U64 most) {
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   extern U8 rt_data_end[];           /* the linker's: the program's variables end there */
   const U64 lo = ((U64)rt_data_end + (2UL << 20)) & ~((1UL << 20) - 1), hi = 0x7FF00000;
 #else
-  extern char __executable_start[];  /* build.sh puts TOSRUN near 2 GiB */
+  extern char __executable_start[];  /* build.sh puts TOS near 2 GiB */
   const U64 exe = (U64)__executable_start;
   const U64 lo = exe > 0x60000000 ? 0x1000000 : 0x50000000, hi = exe > 0x60000000 ? exe : 0x7FF00000;
 #endif
@@ -330,7 +330,7 @@ void mem_init(void) {
   const U64 most = limit_of(RLIMIT_AS) / 2;                       /* the rest is for the host's libraries */
   Bool ok = code_map(most);
   if (ok && mprotect((void *)mem_code.base, OPEN_STEP, mem_prot)) {
-#ifdef TOSRUN_RT                   /* where the system wants no such memory, a program does without running it */
+#ifdef TOS_RT                   /* where the system wants no such memory, a program does without running it */
     mem_prot = PROT_READ | PROT_WRITE;
     ok = !mprotect((void *)mem_code.base, OPEN_STEP, mem_prot);
 #else
@@ -340,16 +340,16 @@ void mem_init(void) {
 #endif
   }
   if (!ok) {
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
     Panic("no memory");
 #else
     const Bool none = errno == ENOMEM;             /* else something else is there: what? */
-    fprintf(stderr, "tosrun: cannot map low memory: %s\n", strerror(errno));
+    fprintf(stderr, "tos: cannot map low memory: %s\n", strerror(errno));
     FILE *f = none ? NULL : fopen("/proc/self/maps", "r");
     char line[512];
     while (f && fgets(line, sizeof line, f)) fputs(line, stderr);
     if (f) fclose(f);
-    tosrun_exit(1);
+    tos_exit(1);
 #endif
   }
   mem_code.low_end += OPEN_STEP;
@@ -651,7 +651,7 @@ Bool mem_of_system(U64 a) { return mem_addr(a) && a >= mem_region(a)->high_base;
 
 /* A block over SMALL_MAX has pages of its own, and is that far behind
  * their start.  The others are cut from arenas, and those that are freed
- * wait in lists: one for each size that there is, see tosrun_block_size(). */
+ * wait in lists: one for each size that there is, see tos_block_size(). */
 #define BIG_OFF 24
 #define FINE_MAX 1024                /* up to here the sizes go in steps of 16, and then of 512 */
 #define FINE (FINE_MAX / 16)
@@ -663,7 +663,7 @@ static U64 list_size(int l) { return l <= FINE ? (U64)l << 4 : ((U64)(l - FINE) 
 static int list_within(U64 n) { return n >= 1536 - 16 ? list_of(MinI64(n, SMALL_MAX - 16)) : list_of(MinI64(n, FINE_MAX)); }
 
 /* Private per-heap state follows the CHeapCtrl in the same page.  The
- * list of its runs is in TOSRUN's tables: page_next[] of that page leads to
+ * list of its runs is in TOS's tables: page_next[] of that page leads to
  * the first one. */
 typedef struct HeapPriv {
   U8 what;                            /* for pages_alloc() */
@@ -824,7 +824,7 @@ static Bool arena_new(CHeapCtrl *hc, U32 id, U64 total) {
 }
 
 /* What tasks had that have ended can still come back. */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_WEAK(mem_hurry);
 #define mem_hurry() (mem_hurry && mem_hurry())
 #endif
@@ -843,9 +843,9 @@ static void tell_no_memory(U64 size) {
   }
   const I64 more = __atomic_exchange_n(&untold, 0, __ATOMIC_RELAXED);
   if (more)
-    host_log("tosrun: out of memory (wanted %ld bytes; %ld times more before that)", (long)size, (long)more);
+    host_log("tos: out of memory (wanted %ld bytes; %ld times more before that)", (long)size, (long)more);
   else
-    host_log("tosrun: out of memory (wanted %ld bytes)", (long)size);
+    host_log("tos: out of memory (wanted %ld bytes)", (long)size);
 }
 
 __attribute__((noreturn)) static void out_of_memory(U64 size) {
@@ -887,7 +887,7 @@ void heap_del(CHeapCtrl *hc) {
   pages_free((CMemUsed *)hc - 1, ALL_USED);
 }
 
-/* What TOSRUN keeps for a task lies in its code heap. */
+/* What TOS keeps for a task lies in its code heap. */
 void heap_set_start(CHeapCtrl *hc, void *f) { PRIV(hc)->start = f; }
 void heap_code_here(void *code) { PRIV(((CMemUsed *)code - 1)->hc)->code = TRUE; }
 Bool heap_code_in(CHeapCtrl *hc) { return heap_ok(hc) && PRIV(hc)->code; }
@@ -1050,10 +1050,10 @@ static Bool in_one_block(U64 a, U64 n) {
 
 /* Can a program have its data in the n bytes at a?  That is in low memory, in
  * one of the heaps (not in what that goes by), and in the variables of a program
- * that tosrun -o made.  one: it is all in one block. */
+ * that tos -o made.  one: it is all in one block. */
 Bool mem_for_data(U64 a, U64 n, Bool one) {
   if (!n || a + n < a) return FALSE;
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   extern U8 rt_data[], rt_data_end[];            /* the linker's */
   if (a >= (U64)rt_data && a + n <= (U64)rt_data_end) return TRUE;
 #endif
@@ -1076,7 +1076,7 @@ Bool mem_for_data(U64 a, U64 n, Bool one) {
  * MAlloc(-1) is an empty block and a more negative size is out of memory.
  * 0 means no block (TempleOS asks MemPagAlloc() for no pages there and
  * corrupts its free list). */
-static U64 tosrun_block_size(I64 size) {
+static U64 tos_block_size(I64 size) {
   U64 r = ((U64)size + sizeof(CMemUsed) + 7) & ~7UL;
   if (r < sizeof(CMemUsed)) r = sizeof(CMemUsed);
   if (r < 1024) return r;
@@ -1091,7 +1091,7 @@ static U64 tosrun_block_size(I64 size) {
 
 /* The page above a stack (sched.c) must not make it one that is twice as big. */
 static U64 block_size(I64 size, Bool stk) {
-  const U64 above = stk && size > SMALL_MAX + (I64)PAGE ? PAGE : 0, s = tosrun_block_size(size - (I64)above);
+  const U64 above = stk && size > SMALL_MAX + (I64)PAGE ? PAGE : 0, s = tos_block_size(size - (I64)above);
   return s ? s + above : 0;
 }
 
@@ -1135,7 +1135,7 @@ static CMemUsed *big_new(CHeapCtrl *hc, U64 tsize, I64 size, int how) {
 }
 
 /* The size field is TempleOS's, so MSize() is too, and the block really
- * is that big: programs and DolDoc fill a block up to its MSize().  TOSRUN
+ * is that big: programs and DolDoc fill a block up to its MSize().  TOS
  * keeps blocks in 16-byte steps; what is spare is never handed out.
  * how: MEM_ZERO or MEM_THIN, for a big one.  NULL: there is no such heap. */
 static CMemUsed *block_new(CHeapCtrl *hc, I64 size, int how) {

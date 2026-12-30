@@ -1,11 +1,11 @@
-/* gregs.h --- the registers in a signal's ucontext_t.  Goes before tosrun.h. */
-#ifndef TOSRUN_GREGS_H
-#define TOSRUN_GREGS_H
+/* gregs.h --- the registers in a signal's ucontext_t.  Goes before tos.h. */
+#ifndef TOS_GREGS_H
+#define TOS_GREGS_H
 #include <signal.h>
 #include <ucontext.h>
 
 /* glibc names the saved registers REG_RIP ...; TempleOS's REG_ defines
- * (in tosrun.h) use the same names for other things.  Keep the indices. */
+ * (in tos.h) use the same names for other things.  Keep the indices. */
 enum {
   G_RBP = REG_RBP, G_RSP = REG_RSP, G_RIP = REG_RIP, G_RAX = REG_RAX, G_RCX = REG_RCX, G_RDX = REG_RDX,
   G_RSI = REG_RSI, G_RDI = REG_RDI, G_R8 = REG_R8, G_TRAPNO = REG_TRAPNO, G_ERR = REG_ERR, G_EFL = REG_EFL,

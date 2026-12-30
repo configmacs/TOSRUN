@@ -6,7 +6,7 @@
  * execution continues after the catch block.  Otherwise the next
  * handler is tried.  (Kernel/KExcept.HC)
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 void except_run_catch(CExcept *t);
@@ -40,7 +40,7 @@ OWN_FRAME U8 *Caller(I64 num) {
   if (num < 0) num = 0;
   if (num >= 64) return NULL;
   U8 **frame = __builtin_frame_address(0);
-#ifdef TOSRUN_RT                   /* HolyC called it: its thunk is not one of the callers */
+#ifdef TOS_RT                   /* HolyC called it: its thunk is not one of the callers */
   if (is_hc_code((U64)frame[1])) frame = (U8 **)*frame;
 #endif
   I64 n = frames_visible(frame, Fs, rets, num + 1);
@@ -52,15 +52,15 @@ static void except_log(I64 ch) {
   memcpy(buf, &ch, 8);
   for (int i = 0; i < 8; i++)
     if (buf[i] && (buf[i] < 32 || buf[i] > 126)) buf[i] = '?';
-  tosrun_dbg("throw '%s' in task %s", buf, Fs ? (char *)Fs->task_name : "?");
+  tos_dbg("throw '%s' in task %s", buf, Fs ? (char *)Fs->task_name : "?");
 }
 
 static __thread CTask *reporting;            /* it prints an exception's report */
 
-/* Is a in TOSRUN's own code?  (In a program of tosrun -o the linker puts the C
+/* Is a in TOS's own code?  (In a program of tos -o the linker puts the C
  * code before the HolyC code.) */
 static Bool is_c_code(U64 a) {
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   extern U8 rt_code[], rt_hc[];
   return a >= (U64)rt_code && a < (U64)rt_hc;
 #else
@@ -133,7 +133,7 @@ __attribute__((noreturn)) static void throw_on(Bool out) {
     }
     Free(t);
   }
-#ifndef TOSRUN_RT                  /* TempleOS doesn't start: there may be nothing to print with yet */
+#ifndef TOS_RT                  /* TempleOS doesn't start: there may be nothing to print with yet */
   if (Fs == adam_task && !Bt(&sys_run_level, RLf_ADAM_SERVER)) out = TRUE;
 #endif
   if (!out) except_report();
@@ -144,14 +144,14 @@ __attribute__((noreturn)) static void throw_on(Bool out) {
 __attribute__((noreturn)) static void throw_from(U8 **frame, I64 ch, Bool no_log) {
   U8 *callers[TASK_EXCEPT_CALLERS + 1] = {NULL}, **who = callers;
   frames_visible(frame, Fs, callers, TASK_EXCEPT_CALLERS + 1);
-#ifdef TOSRUN_RT                   /* the thunk of throw(), or of a C function that throws */
+#ifdef TOS_RT                   /* the thunk of throw(), or of a C function that throws */
   if (*who && thunk_ret(*who)) who++;
 #endif
   Fs->except_ch = ch;
   for (int i = 0; i < TASK_EXCEPT_CALLERS; i++) Fs->except_callers[i] = who[i];
   const Bool out = reporting == Fs;         /* out of a report: another would do the same */
   reporting = NULL;
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   hooks_threw(ch, out, ~0UL);
   if (!no_log) except_log(ch);
 #endif
@@ -178,7 +178,7 @@ static Bool code_is_text(U64 ch) {
 void PutExcept(Bool catch_it) {
   I64 ch = Fs->except_ch;
   reporting = Fs;
-  Print((U8 *)(tosrun_fix[FIX_EXCEPT_CODE] && !code_is_text((U64)ch) ? "Except:%d:" : "Except:%c:"), ch);
+  Print((U8 *)(tos_fix[FIX_EXCEPT_CODE] && !code_is_text((U64)ch) ? "Except:%d:" : "Except:%c:"), ch);
   Print((U8 *)"%P:%P:%P:%P:%P:%P\n", Fs->except_callers[0], Fs->except_callers[1],
         Fs->except_callers[2], Fs->except_callers[3], Fs->except_callers[4],
         Fs->except_callers[5]);

@@ -1,7 +1,7 @@
-/* libc.c --- the C library of the programs that tosrun -o makes.
+/* libc.c --- the C library of the programs that tos -o makes.
  *
  * They run on any x86-64 Linux, whatever C library it has, or none: this
- * is the part of one that TOSRUN's kernel uses, straight on system calls.
+ * is the part of one that TOS's kernel uses, straight on system calls.
  * The code around it is compiled with the host's headers, so these
  * functions have their types; what is inside a FILE, a DIR or a mutex is
  * of no concern to anybody else.  thread.c and math.c have the rest. */
@@ -776,7 +776,7 @@ int __popcountdi2(long x) {
 
 /* ------------------------------------------------------------ printing */
 
-/* TOSRUN's C code prints no floating point numbers: TempleOS's Print() has
+/* TOS's C code prints no floating point numbers: TempleOS's Print() has
  * its own way with those. */
 int vsnprintf(char *buf, size_t size, const char *f, va_list ap) {
   size_t n = 0;

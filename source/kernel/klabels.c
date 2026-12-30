@@ -3,12 +3,12 @@
  * TempleOS's kernel exports its `::` asm labels by name.  Adam reads some
  * as data (MEM_E801, MEM_E820, the page-table counts, the boot header
  * before MEM_BOOT_BASE) and the asm demos call some as routines that take
- * their arguments in registers (PUT_STR, PUT_HEX_U64 ...).  TOSRUN gives
+ * their arguments in registers (PUT_STR, PUT_HEX_U64 ...).  TOS gives
  * the data plausible values from the host and writes the routines below
  * in assembly: each keeps every register, as TempleOS's do, and calls
  * the C version with the System V convention.
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include <unistd.h>
 
@@ -27,18 +27,18 @@ void PutHex(I64 num, I64 width);
 
 __asm__(".pushsection .text\n"
         /* IN: RAX=num */
-        PUT_HEX("tosrun_put_hex_u64", 16) PUT_HEX("tosrun_put_hex_u32", 8)
-        PUT_HEX("tosrun_put_hex_u16", 4) PUT_HEX("tosrun_put_hex_u8", 2)
+        PUT_HEX("tos_put_hex_u64", 16) PUT_HEX("tos_put_hex_u32", 8)
+        PUT_HEX("tos_put_hex_u16", 4) PUT_HEX("tos_put_hex_u8", 2)
         /* IN: RAX=char(s) */
-        ".globl tosrun_put_chars\ntosrun_put_chars:\n" SAVE " mov %rax,%rdi\n call PutChars\n" RESTORE
+        ".globl tos_put_chars\ntos_put_chars:\n" SAVE " mov %rax,%rdi\n call PutChars\n" RESTORE
         /* IN: RSI=string */
-        ".globl tosrun_put_str\ntosrun_put_str:\n" SAVE " mov %rsi,%rdi\n call PutS\n" RESTORE
+        ".globl tos_put_str\ntos_put_str:\n" SAVE " mov %rsi,%rdi\n call PutS\n" RESTORE
         /* The profiler counts a sample in an idle task here. */
-        ".globl tosrun_sys_idle_pt\ntosrun_sys_idle_pt:\n pause\n ret\n"
-        /* What BootRAM() would copy high and run: TOSRUN cannot soft-boot a
+        ".globl tos_sys_idle_pt\ntos_sys_idle_pt:\n pause\n ret\n"
+        /* What BootRAM() would copy high and run: TOS cannot soft-boot a
          * kernel (Adam's BootRAM is patched to say so), so it returns. */
-        ".globl tosrun_sys_ram_reboot\ntosrun_sys_ram_reboot:\n ret\n"
-        ".globl tosrun_sys_ram_reboot_end\ntosrun_sys_ram_reboot_end:\n"
+        ".globl tos_sys_ram_reboot\ntos_sys_ram_reboot:\n ret\n"
+        ".globl tos_sys_ram_reboot_end\ntos_sys_ram_reboot_end:\n"
         ".popsection\n");
 
 /* ------------------------------------------------------------ memory info */
@@ -55,7 +55,7 @@ U8 coreap_16bit_init[16];                       /* no AP start-up code: an empty
  * anything: so this one begins a bit higher, and ends where TempleOS's does. */
 typedef struct { CBinFile hdr; U8 body[16]; } BootBin;
 static BootBin *boot_bin;
-I64 kernel_end;                                 /* by its .BIN file; in a program, that of the TOSRUN that made it */
+I64 kernel_end;                                 /* by its .BIN file; in a program, that of the TOS that made it */
 extern U32 mem_boot_base;
 
 /* The kernel's compile time: when this host program was built (local). */
@@ -114,7 +114,7 @@ RT_INIT_HC(50, mem_boot_base) {
   mem_boot_base = (U32)(U64)boot_bin->body;
 }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 /* That is its .BIN file: exports.c. */
 void kernel_file(const CBinFile *bfh) {
   kernel_end = BOOT_RAM_BASE + bfh->file_size;

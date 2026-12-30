@@ -4,19 +4,19 @@
  * gating it to the speaker (port 0x61); io.c turns that into
  * snd_set_period().  A thread here makes the square wave the speaker would,
  * 48000 samples a second, and plays it through PulseAudio or, failing
- * that, ALSA.  The libraries are loaded when TOSRUN starts, so it runs
+ * that, ALSA.  The libraries are loaded when TOS starts, so it runs
  * (silently) without them.  --wav FILE records the speaker instead.
  *
- * A program that tosrun -o makes loads no libraries.  It starts one of the
+ * A program that tos -o makes loads no libraries.  It starts one of the
  * players that a desktop has, when it first needs one, and pipes the
  * sound there. */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 #include "../kernel/gregs.h"
 #endif
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <pthread.h>
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 #include "../rt/rt.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -42,7 +42,7 @@ static volatile Bool snd_quit;
 void snd_set_period(I64 ticks) {
   const U32 step = ticks < 2 * PIT_HZ / RATE + 1 ? 0 : (U32)(((U64)PIT_HZ << 32) / ((U64)ticks * RATE));
   __atomic_store_n(&snd_step, step, __ATOMIC_RELEASE);
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   static Bool started;
   if (step && !__atomic_exchange_n(&started, TRUE, __ATOMIC_ACQ_REL)) snd_start();
 #endif
@@ -87,7 +87,7 @@ static void rest(I64 *_secs) {
   *_secs = MinI64(2 * *_secs, 64);
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 /* ------------------------------------------------------------ a program's: another one plays it */
 
 /* Runs argv[0], if there is one: its standard input, or -1. */
@@ -177,7 +177,7 @@ static void *pulse_open(void) {
   pa_sample_spec ss = {PA_SAMPLE_S16LE, RATE, 1};
   pa_buffer_attr ba = {(U32)-1, CHUNK * 2 * 4, (U32)-1, CHUNK * 2, (U32)-1};   /* about 20 ms */
   int err;
-  return pa_simple_new_(NULL, "TOSRUN", PA_STREAM_PLAYBACK, NULL, "PC speaker", &ss, NULL, &ba, &err);
+  return pa_simple_new_(NULL, "TOS", PA_STREAM_PLAYBACK, NULL, "PC speaker", &ss, NULL, &ba, &err);
 }
 
 /* ------------------------------------------------------------ ALSA */
@@ -262,7 +262,7 @@ static void *snd_main(void *arg) {
   }
   for (I64 secs = 2; !snd_quit; rest(&secs)) {       /* the server may go away, and come back */
     void *pa = pulse_open(), *pcm = pa ? NULL : alsa_open();
-    if (!pa && !pcm) tosrun_dbg("sound: no PulseAudio or ALSA device; the PC speaker is silent\n");
+    if (!pa && !pcm) tos_dbg("sound: no PulseAudio or ALSA device; the PC speaker is silent\n");
     const F64 t0 = tS();
     for (Bool ok = pa || pcm; ok && !snd_quit;) {
       make_chunk(buf, CHUNK);
@@ -286,7 +286,7 @@ void snd_start(void) {
   pthread_attr_init(&a);
   pthread_attr_setstacksize(&a, 1 << 20);
   if (!pthread_create(&snd_thread, &a, snd_main, NULL)) {
-    pthread_setname_np(snd_thread, "tosrun-snd");
+    pthread_setname_np(snd_thread, "tos-snd");
     snd_running = TRUE;
   }
   pthread_attr_destroy(&a);

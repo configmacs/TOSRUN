@@ -1,6 +1,6 @@
 /* prs_int.h --- declarations shared by prs_exp.c and prs_stmt.c. */
-#ifndef TOSRUN_PRS_INT_H
-#define TOSRUN_PRS_INT_H
+#ifndef TOS_PRS_INT_H
+#define TOS_PRS_INT_H
 #include "hc.h"
 
 #define CODE_TASK ((CTask *)cur_task->code_heap)

@@ -85,7 +85,7 @@ void prs_mem_free(Prs *p) {
 
 /* The task ends; it may have been killed while it compiled something. */
 void prs_task_gone(CTask *task) {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   module_task_gone(task);
 #endif
   spin_lock_bit(&all_blks_lock, 0);
@@ -1619,7 +1619,7 @@ Node *prs_call(Prs *p, CHashFun *f, Node *fp) {
       if (m->flags & (MLF_STR_DFT_AVAILABLE | MLF_LASTCLASS)) {
         if (obj_on) obj_str(dv);
         a = addr_node(p, dv, ht_ptr_u8);
-      } else if (var && !var->sym) { /* tosrun -o: =char_bmp_alpha, an array */
+      } else if (var && !var->sym) { /* tos -o: =char_bmp_alpha, an array */
         a = addr_node(p, dv, m->member_class);
         a->base = var->refs->base;
       } else if (var) {              /* =gr.dc is what gr.dc is then */
@@ -1634,7 +1634,7 @@ Node *prs_call(Prs *p, CHashFun *f, Node *fp) {
       p->in_arg = TRUE;
       a = node_rvalue(p, prs_expr(p));
       p->in_arg = in_arg;
-#ifndef TOSRUN_RT                  /* Spawn(,,,1), AutoComplete(ON) */
+#ifndef TOS_RT                  /* Spawn(,,,1), AutoComplete(ON) */
       if (obj_program && !(is_cnum(a) && (a->ival == -1 || !a->ival))) {
         if (m->str && !StrCmp(m->str, (U8 *)"target_cpu")) obj_cpus = TRUE;
         if (f->str && !StrCmp(f->str, (U8 *)"AutoComplete")) obj_ac = TRUE;

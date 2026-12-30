@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 extern const char rt_name[];
-HostView host_win;                 /* tosrun -o with --window, or --scale */
+HostView host_win;                 /* tos -o with --window, or --scale */
 I64 host_scale;
 
 static int fd = -1, wake_fd = -1;
@@ -485,7 +485,7 @@ static void event(const U8 *e) {
       shown.gen = vga_gen - 1;
       break;
     case 33:
-      if (*(U32 *)(e + 8) == wm_protocols && *(U32 *)(e + 12) == wm_delete) tosrun_exit(0);
+      if (*(U32 *)(e + 8) == wm_protocols && *(U32 *)(e + 12) == wm_delete) tos_exit(0);
       break;
     default:
       if (shm && (e[0] & 127) == shm_event) busy = FALSE;
@@ -595,7 +595,7 @@ static void *window_main(void *arg) {
       again = now_ms() + 10;
     }
   }
-  tosrun_exit(1);                  /* as other programs do when their X server goes */
+  tos_exit(1);                  /* as other programs do when their X server goes */
 }
 
 void rt_window(void) {

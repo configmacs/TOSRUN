@@ -1,7 +1,7 @@
 /* date.c --- TempleOS dates (Kernel/KDate.HC).  A CDate is an I64 whose
  * high half is the day number since AD 0 and whose low half is the
  * fraction of the day (2^32 per day). */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include <time.h>
 #include <sys/time.h>
@@ -111,7 +111,7 @@ I64 LastDayOfMon(I64 i) {
   Date2Struct(&ds, CDT_MAKE(i, 0));
   ds.mon++;
   if (ds.mon == 13) {
-    ds.mon = tosrun_fix[FIX_DECEMBER];  /* January is 1 */
+    ds.mon = tos_fix[FIX_DECEMBER];  /* January is 1 */
     ds.year++;
   }
   ds.day_of_mon = 1;

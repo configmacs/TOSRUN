@@ -3,7 +3,7 @@
 
     tests/qemu.py [-i IMAGE] [-t SECONDS] [-f DIR] FILE.HC ...
 
-TOSRUN is to do what TempleOS does, and this asks TempleOS.  What the
+TOS is to do what TempleOS does, and this asks TempleOS.  What the
 program prints is printed here.  A test that says "as in TempleOS" can be
 run like this, too: it finds out if that is so.
 
@@ -36,7 +36,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.path.join(ROOT, 'build', 'qemu')
 
-ONCE = r'''//tests/qemu.py: runs the program that QEMU was given as opt/tosrun/prog
+ONCE = r'''//tests/qemu.py: runs the program that QEMU was given as opt/tos/prog
 U8 *FwFile(U8 *name,I64 *_size)
 {//A file of QEMU's firmware configuration, or NULL.
   I64 i,n=0,size,sel;
@@ -83,7 +83,7 @@ U0 SendFile(U8 *name)
 U0 QemuRun()
 {
   I64 size;
-  U8 *b=FwFile("opt/tosrun/prog",&size);
+  U8 *b=FwFile("opt/tos/prog",&size);
   if (!b) return;
   while (!Bt(&sys_run_level,RLf_ADAM_SERVER)) //until then an error stops TempleOS
     Sleep(10);
@@ -181,7 +181,7 @@ def boot(raw, prog, secs, mem, cpus):
            '-drive', 'file=%s,format=raw,%s' % (raw, 'media=cdrom' if is_cd(raw) else 'snapshot=on'),
            '-debugcon', 'file:' + out, '-global', 'isa-debugcon.iobase=0xe9',
            '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
-           '-fw_cfg', 'name=opt/tosrun/prog,file=' + os.path.abspath(prog),
+           '-fw_cfg', 'name=opt/tos/prog,file=' + os.path.abspath(prog),
            '-qmp', 'unix:%s,server=on,wait=off' % mon, '-no-reboot']
     if os.access('/dev/kvm', os.W_OK):
         cmd.insert(1, '-enable-kvm')

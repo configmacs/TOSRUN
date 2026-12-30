@@ -4,7 +4,7 @@
  * to the parent task's table and finally to the system table, so a
  * lookup sees the task's own symbols first.  Newer entries go to the
  * front of a bucket and hide older ones with the same name. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 void ClassMemberLstDel(CHashClass *c);   /* compiler */
@@ -117,7 +117,7 @@ void HashDel(CHash *h0) {
 
 /* The only table that TempleOS makes with more than 1024 lists, and it is in
  * Adam's heap, has AutoComplete's words: 2048 lists for 140000 of them, and
- * each word of each file on C: is looked up there as TOSRUN starts.  That
+ * each word of each file on C: is looked up there as TOS starts.  That
  * goes much faster with more lists, and nobody minds in which one a word is. */
 #define WORD_LISTS 0x10000
 
@@ -283,7 +283,7 @@ I64 FramePtrDel(const U8 *name, CTask *task) {
   return res;
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 /* The names that the program's text uses, from the linker (source/host/
  * linkdata.c): those of Adam's code, and the program's own. */
 extern CHash *const rt_syms[], *const rt_syms_end[], *const rt_own[], *const rt_own_end[];

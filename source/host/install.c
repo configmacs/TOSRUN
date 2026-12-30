@@ -1,5 +1,5 @@
 /* install.c --- TempleOS's files in a host folder: installed from those that
- * come with TOSRUN, and patched.
+ * come with TOS, and patched.
  *
  * A patch fixes one bug of TempleOS.  It is a folder patches/NAME: a
  * patch.txt, whose first line says what it fixes, and the fixed files, as
@@ -11,13 +11,13 @@
  * (the 64-bit FNV-1a hash of the text, not compressed).
  *
  * Bugs of TempleOS's kernel and compiler, which are C here, are patches
- * too, built in: the code asks tosrun_fix[].
+ * too, built in: the code asks tos_fix[].
  *
- * A patched drive has a folder .tosrun (TempleOS does not see it) with the
+ * A patched drive has a folder .tos (TempleOS does not see it) with the
  * list of what is patched, and the files that were replaced.  So patches
  * can go on and off from one start to the next.  A file that was edited
  * after it was patched is left as it is. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <dirent.h>
 #include <errno.h>
@@ -31,7 +31,7 @@
 void host_die(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  fputs("tosrun: ", stderr);
+  fputs("tos: ", stderr);
   vfprintf(stderr, fmt, ap);
   fputc('\n', stderr);
   va_end(ap);
@@ -49,10 +49,10 @@ static char *xstrdup(const char *s) { return strcpy(xmalloc(strlen(s) + 1), s); 
 
 /* ------------------------------------------------------------ files */
 
-/* The folder NAME that came with tosrun: next to the program; in share, as
- * /usr/bin/tosrun has it in /usr/share/tosrun; or one up. */
+/* The folder NAME that came with tos: next to the program; in share, as
+ * /usr/bin/tos has it in /usr/share/tos; or one up. */
 char *host_data_dir(const char *name) {
-  static const char *const at[] = {"", "/../share/tosrun", "/.."};
+  static const char *const at[] = {"", "/../share/tos", "/.."};
   char buf[4096], t[4200], *p;
   struct stat st;
   ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
@@ -81,8 +81,8 @@ char *host_user_dir(void) {
     }
     if (!top || *top != '/') return NULL;
   }
-  char *dir = xmalloc(strlen(top) + strlen(more) + sizeof "/tosrun");
-  sprintf(dir, "%s%s/tosrun", top, more);
+  char *dir = xmalloc(strlen(top) + strlen(more) + sizeof "/tos");
+  sprintf(dir, "%s%s/tos", top, more);
   return dir;
 }
 
@@ -127,7 +127,7 @@ U8 *host_file_get(const char *path, I64 *_size) {
   return buf;
 }
 
-/* The same as TOSRUN starts.  A patch or a file that there is no memory for
+/* The same as TOS starts.  A patch or a file that there is no memory for
  * is not one that is missing: the drive would be changed for that. */
 static U8 *file_get(const char *path, I64 *_size) {
   errno = 0;
@@ -140,7 +140,7 @@ static U8 *file_get(const char *path, I64 *_size) {
  * sees half of it.  mtime 0: now. */
 static Bool file_put(const char *path, const U8 *data, I64 size, I64 mtime) {
   char tmp[4200];
-  snprintf(tmp, sizeof tmp, "%s.tosrun-new", path);
+  snprintf(tmp, sizeof tmp, "%s.tos-new", path);
   int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
   if (fd < 0) return FALSE;
   I64 done = 0;
@@ -177,7 +177,7 @@ static int make_parents(const char *path, mode_t mode) {
   return why;
 }
 
-/* In a folder that came with tosrun, not one of its files: hidden, or an
+/* In a folder that came with tos, not one of its files: hidden, or an
  * editor's copy. */
 static Bool is_extra(const char *name) { return *name == '.' || name[strlen(name) - 1] == '~'; }
 
@@ -249,7 +249,7 @@ static void tree_rm(const char *path) {
       for (struct dirent *f; s && (f = readdir(s));) {
         char to[32];
         if (is_dots(f->d_name) || rm_at(in, f->d_name)) continue;
-        snprintf(to, sizeof to, ".tosrun-rm-%lld", (long long)num++);
+        snprintf(to, sizeof to, ".tos-rm-%lld", (long long)num++);
         if (!renameat(in, f->d_name, top, to)) some = TRUE;
       }
       if (s) closedir(s);
@@ -262,7 +262,7 @@ static void tree_rm(const char *path) {
   rmdir(path);
 }
 
-/* One TOSRUN at a time changes a folder: the lock is on the folder itself,
+/* One TOS at a time changes a folder: the lock is on the folder itself,
  * and goes with the descriptor. */
 static int dir_lock(const char *dir) {
   int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -272,7 +272,7 @@ static int dir_lock(const char *dir) {
 
 /* ------------------------------------------------------------ patches */
 
-U8 tosrun_fix[FIX_NUM];
+U8 tos_fix[FIX_NUM];
 
 typedef struct PatchFile {
   struct PatchFile *next;
@@ -384,16 +384,16 @@ void patches_select(const char *list, Bool only) {
     for (char *n = strtok_r(l, ", ", &save); n; n = strtok_r(NULL, ", ", &save)) {
       Patch *p = patches;
       while (p && strcmp(p->name, n)) p = p->next;
-      if (!p) host_die("no patch %s; tosrun --list-patches shows them", n);
+      if (!p) host_die("no patch %s; tos --list-patches shows them", n);
       p->on = only;
     }
     free(l);
   }
   for (Patch *p = patches; p; p = p->next)
-    if (p->fix >= 0) tosrun_fix[p->fix] = p->on;
+    if (p->fix >= 0) tos_fix[p->fix] = p->on;
 }
 
-/* The list of patched files, .tosrun/patches: a line "NAME HASH PATH" for
+/* The list of patched files, .tos/patches: a line "NAME HASH PATH" for
  * each, HASH being that of the text that was written. */
 typedef struct Done {
   struct Done *next;
@@ -406,7 +406,7 @@ static Done *done_load(const char *dir) {
   char p[4200], name[256], path[1024];
   unsigned long long h;
   Done *res = NULL;
-  snprintf(p, sizeof p, "%s/.tosrun/patches", dir);
+  snprintf(p, sizeof p, "%s/.tos/patches", dir);
   FILE *f = fopen(p, "r");
   while (f && fscanf(f, "%255s %llx %1023[^\n]", name, &h, path) == 3) {
     Done *d = xmalloc(sizeof *d);
@@ -424,9 +424,9 @@ static void done_save(const char *dir, Done *d) {
   for (; d; d = d->next)
     if (d->name) fprintf(f, "%s %016llx %s\n", d->name, (unsigned long long)d->hash, d->path);
   fclose(f);
-  snprintf(p, sizeof p, "%s/.tosrun/patches", dir);
+  snprintf(p, sizeof p, "%s/.tos/patches", dir);
   make_parents(p, 0777);
-  if (!file_put(p, (U8 *)buf, (I64)n, 0)) fprintf(stderr, "tosrun: can't write %s: %s\n", p, strerror(errno));
+  if (!file_put(p, (U8 *)buf, (I64)n, 0)) fprintf(stderr, "tos: can't write %s: %s\n", p, strerror(errno));
   free(buf);
 }
 
@@ -448,7 +448,7 @@ static Bool drive_file(const char *dir, const char *path, char *rel, size_t n) {
   return FALSE;
 }
 
-/* Is the file still the text TOSRUN wrote? */
+/* Is the file still the text TOS wrote? */
 static Bool untouched(const char *full, U64 hash) {
   I64 n;
   U8 *t = text_get(full, &n);
@@ -470,12 +470,12 @@ static Bool patches_put(const char *dir, const char *drive_name, int how) {
       if (!drive_file(dir, f->path, rel, sizeof rel)) continue;
       Done *d = done_find(done, rel);
       if (d && d->wanted) {
-        if (how & PUT_SAY) fprintf(stderr, "tosrun: patch %s also replaces %s: using %s's\n", p->name, f->path, d->name);
+        if (how & PUT_SAY) fprintf(stderr, "tos: patch %s also replaces %s: using %s's\n", p->name, f->path, d->name);
         continue;
       }
       if (d) d->wanted = TRUE;
       snprintf(full, sizeof full, "%s/%s", dir, rel);
-      snprintf(orig, sizeof orig, "%s/.tosrun/orig/%s", dir, rel);
+      snprintf(orig, sizeof orig, "%s/.tos/orig/%s", dir, rel);
       snprintf(src, sizeof src, "%s/%s/%s", patches_dir, p->name, f->path);
       I64 n, on;
       U8 *text = text_get(src, &n);
@@ -490,7 +490,7 @@ static Bool patches_put(const char *dir, const char *drive_name, int how) {
       }
       if (d ? !untouched(full, d->hash) : f->original && !untouched(full, f->original)) {
         if (how & PUT_SAY && (d || !untouched(full, hash)))
-          fprintf(stderr, "tosrun: %s/%s has been edited: patch %s leaves it as it is\n", drive_name, rel, p->name);
+          fprintf(stderr, "tos: %s/%s has been edited: patch %s leaves it as it is\n", drive_name, rel, p->name);
         free(text);
         continue;
       }
@@ -504,7 +504,7 @@ static Bool patches_put(const char *dir, const char *drive_name, int how) {
         struct stat st;
         make_parents(orig, 0777);
         if (!old || stat(full, &st) || !file_put(orig, old, on, st.st_mtim.tv_sec)) {
-          fprintf(stderr, "tosrun: can't write %s: %s\n", orig, strerror(errno));
+          fprintf(stderr, "tos: can't write %s: %s\n", orig, strerror(errno));
           free(old);
           free(text);
           continue;
@@ -524,7 +524,7 @@ static Bool patches_put(const char *dir, const char *drive_name, int how) {
         size_t l = strlen(applied);
         if (!strstr(applied, p->name)) snprintf(applied + l, sizeof applied - l, "%s%s", l ? ", " : "", p->name);
       } else
-        fprintf(stderr, "tosrun: can't write %s: %s\n", full, strerror(errno));
+        fprintf(stderr, "tos: can't write %s: %s\n", full, strerror(errno));
       free(text);
     }
   char undone[1024] = "";
@@ -535,16 +535,16 @@ static Bool patches_put(const char *dir, const char *drive_name, int how) {
       continue;
     }
     snprintf(full, sizeof full, "%s/%s", dir, d->path);
-    snprintf(orig, sizeof orig, "%s/.tosrun/orig/%s", dir, d->path);
+    snprintf(orig, sizeof orig, "%s/.tos/orig/%s", dir, d->path);
     struct stat st;
     I64 n;
     U8 *old = NULL;
     if (access(full, F_OK))
       unlink(orig);                /* the file has been deleted */
     else if (!untouched(full, d->hash))
-      fprintf(stderr, "tosrun: %s/%s has been edited: it stays, without patch %s\n", drive_name, d->path, d->name);
+      fprintf(stderr, "tos: %s/%s has been edited: it stays, without patch %s\n", drive_name, d->path, d->name);
     else if (stat(orig, &st) || !(old = file_get(orig, &n)) || !file_put(full, old, n, st.st_mtim.tv_sec)) {
-      fprintf(stderr, "tosrun: can't put back %s: %s\n", full, strerror(errno));
+      fprintf(stderr, "tos: can't put back %s: %s\n", full, strerror(errno));
       free(old);
       continue;
     } else {
@@ -558,8 +558,8 @@ static Bool patches_put(const char *dir, const char *drive_name, int how) {
     changed = TRUE;
   }
   if (changed && how & PUT_DO) done_save(dir, done);
-  if (*applied) fprintf(stderr, "tosrun: %s patched: %s\n", drive_name, applied);
-  if (*undone) fprintf(stderr, "tosrun: %s without patch: %s\n", drive_name, undone);
+  if (*applied) fprintf(stderr, "tos: %s patched: %s\n", drive_name, applied);
+  if (*undone) fprintf(stderr, "tos: %s without patch: %s\n", drive_name, undone);
   while (done) {
     Done *d = done;
     done = d->next;
@@ -577,16 +577,16 @@ void patches_apply(const char *dir, const char *drive_name) {
   if (lock >= 0) close(lock);
 }
 
-/* Not for ever: a TOSRUN that hangs as it starts keeps its lock. */
+/* Not for ever: a TOS that hangs as it starts keeps its lock. */
 static void lock_wait(int fd, int how) {
   for (int i = 0; i < 200 && fd >= 0 && flock(fd, how | LOCK_NB); i++) {
     if (errno != EWOULDBLOCK && errno != EINTR) return;
-    if (i == 20) fprintf(stderr, "tosrun: waiting for another TOSRUN that is starting\n");
+    if (i == 20) fprintf(stderr, "tos: waiting for another TOS that is starting\n");
     usleep(50000);
   }
 }
 
-/* The same for the drive that this TOSRUN starts from.  It reads the system
+/* The same for the drive that this TOS starts from.  It reads the system
  * from there, so until patches_release() others don't change the patches:
  * a file as one patch has it need not fit another's. */
 static int patches_lock = -1;
@@ -607,11 +607,11 @@ void patches_release(void) {
   patches_lock = -1;
 }
 
-/* Is it a drive that TOSRUN made, whose patches it looks after? */
+/* Is it a drive that TOS made, whose patches it looks after? */
 Bool host_is_installed(const char *dir) {
   char p[4200];
   struct stat st;
-  snprintf(p, sizeof p, "%s/.tosrun", dir);
+  snprintf(p, sizeof p, "%s/.tos", dir);
   return !stat(p, &st) && S_ISDIR(st.st_mode);
 }
 
@@ -661,13 +661,13 @@ static I64 edition_read(Edition *l, const char *dir, size_t top) {
 }
 
 static Edition edition(Bool light) {
-  /* Folders that are empty, which git doesn't keep; and TOSRUN's own: host_is_installed(). */
-  static const char *const empty[] = {"Downloads", "Downloads/Songs", "Tmp", "Tmp/ScrnShots", ".tosrun"};
+  /* Folders that are empty, which git doesn't keep; and TOS's own: host_is_installed(). */
+  static const char *const empty[] = {"Downloads", "Downloads/Songs", "Tmp", "Tmp/ScrnShots", ".tos"};
   Edition l = {0};
   for (int i = light ? 1 : 0; i < 2; i++) {
     const char *name = i ? "disk/lite" : "disk/full";
     char *dir = host_data_dir(name);
-    if (!dir) host_die("can't install TempleOS: there is no folder %s beside tosrun, nor in ../share/tosrun", name);
+    if (!dir) host_die("can't install TempleOS: there is no folder %s beside tos, nor in ../share/tos", name);
     if (!edition_read(&l, dir, strlen(dir) + 1)) host_die("can't install TempleOS: there are no files in %s", dir);
     free(dir);
   }
@@ -770,14 +770,14 @@ void install_c(const char *root, Bool light, int how) {
   snprintf(c, sizeof c, "%s/C", root);
   if (c_exists(c, light, how) && how == C_KEEP) return;
   Edition l = edition(light);
-  if (in_originals(root)) host_die("can't make a C: in %s: that is where TOSRUN has the originals", root);
+  if (in_originals(root)) host_die("can't make a C: in %s: that is where TOS has the originals", root);
   const int why = make_parents(c, 0700);
   int lock = dir_lock(root);
   if (lock < 0)
     host_die("can't %s the folder %s for C: (%s); --root DIR puts it elsewhere", why ? "make" : "open", root, strerror(why ? why : errno));
-  const Bool have = c_exists(c, light, how);       /* another TOSRUN may have made it meanwhile */
+  const Bool have = c_exists(c, light, how);       /* another TOS may have made it meanwhile */
   if (!have || how == C_RESET) {
-    fprintf(stderr, "tosrun: installing the %s TempleOS as C: (%s)\n", light ? "light" : "full", c);
+    fprintf(stderr, "tos: installing the %s TempleOS as C: (%s)\n", light ? "light" : "full", c);
     snprintf(tmp, sizeof tmp, "%s/C.new", root);
     tree_rm(tmp);                       /* what a failed start left */
     if (mkdir(tmp, 0777)) host_die("can't make %s: %s", tmp, strerror(errno));
@@ -795,8 +795,8 @@ void install_c(const char *root, Bool light, int how) {
       int n = snprintf(old, sizeof old, "%s.old-%s", c, when);
       for (int i = 2; !lstat(old, &st); i++) snprintf(old + n, sizeof old - n, "-%d", i);
       if (rename(c, old)) host_die("can't rename %s: %s", c, strerror(errno));
-      fprintf(stderr, "tosrun: the old C: is in %s; its Home was not carried over.\n"
-                      "tosrun: Copy what you want to keep from there, and delete it when you no longer need it.\n", old);
+      fprintf(stderr, "tos: the old C: is in %s; its Home was not carried over.\n"
+                      "tos: Copy what you want to keep from there, and delete it when you no longer need it.\n", old);
     }
     if (rename(tmp, c)) host_die("can't rename %s: %s", tmp, strerror(errno));
   }
@@ -804,13 +804,13 @@ void install_c(const char *root, Bool light, int how) {
   edition_free(&l);
 }
 
-/* tosrun --install DIR */
+/* tos --install DIR */
 void install_to(const char *dir, Bool light) {
   char p[4300];
   const char *first = NULL;
   struct stat st;
   Edition l = edition(light);
-  if (in_originals(dir)) host_die("--install %s: that is where TOSRUN has the originals; choose another folder", dir);
+  if (in_originals(dir)) host_die("--install %s: that is where TOS has the originals; choose another folder", dir);
   snprintf(p, sizeof p, "%s/", dir);
   const int why = make_parents(p, 0777);
   char *out = realpath(dir, NULL);
@@ -820,13 +820,13 @@ void install_to(const char *dir, Bool light) {
   const I64 num = edition_in_the_way(&l, out, &first);
   if (num)
     host_die("%s already has other files where TempleOS's go (%lld: %s%s).\n"
-             "tosrun: Nothing was written. Choose an empty folder, or move them away.",
+             "tos: Nothing was written. Choose an empty folder, or move them away.",
              dir, (long long)num, first, num > 1 ? ", ..." : "");
   const char *failed = edition_write(&l, out);
   if (failed) host_die("%s", failed);
   if (lock >= 0) close(lock);
   patches_apply(out, dir);
-  fprintf(stderr, "tosrun: TempleOS is in %s; to boot it: tosrun --mount %s --boot D\n", dir, dir);
+  fprintf(stderr, "tos: TempleOS is in %s; to boot it: tos --mount %s --boot D\n", dir, dir);
   free(out);
   edition_free(&l);
 }

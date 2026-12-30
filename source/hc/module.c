@@ -1,9 +1,9 @@
-/* module.c --- TempleOS's own compiler, running in TOSRUN: Cmp(), and Load()
+/* module.c --- TempleOS's own compiler, running in TOS: Cmp(), and Load()
  * for the files it makes.
  *
- * TOSRUN's compiler puts a program in memory and runs it.  The files that
+ * TOS's compiler puts a program in memory and runs it.  The files that
  * TempleOS is made of, Kernel.BIN and Compiler.BIN, are Cmp()'s work.  Only
- * TempleOS's compiler makes the same ones, so Cmp() runs that: TOSRUN's
+ * TempleOS's compiler makes the same ones, so Cmp() runs that: TOS's
  * compiler reads its source as it is on the drive, and it does the rest.
  * What comes out has the same bytes as in TempleOS (tests/aot.py).
  *
@@ -251,7 +251,7 @@ static I64 own_address(Module *m, const U8 *name) {
   if (!StrCmp(name, (U8 *)"Pow10I64")) return (I64)c2hc((void *)cmp_pow10, "i", 'f');
   if (!StrCmp(name, (U8 *)"_MEMCPY")) return (I64)c2hc((void *)cmp_mem_cpy, "iii", 'i');
   /* It puts its table of opcodes, registers and types behind Adam's
-   * names.  TOSRUN's is there already. */
+   * names.  TOS's is there already. */
   return StrCmp(name, (U8 *)"adam_task") ? 0 : (I64)&m->adam;
 }
 

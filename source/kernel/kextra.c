@@ -2,12 +2,12 @@
  * Kernel/StrA.HC, StrB.HC, StrScan.HC, KDefine.HC, FunSeg.HC,
  * EdLite.HC, KHashB.HC and Compiler/CHash.HC, LexLib.HC, CExcept.HC.
  *
- * The routines that drive hardware TOSRUN does not have (ATA and ATAPI
+ * The routines that drive hardware TOS does not have (ATA and ATAPI
  * disks, PCI, the IDT, page tables, block-level file systems) are here
- * too, as stubs that report "nothing there": TOSRUN drives are host
+ * too, as stubs that report "nothing there": TOS drives are host
  * folders and its devices are the host's.
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 #include <math.h>
@@ -456,7 +456,7 @@ I64 IsLexExpression2Bin(CCmpCtrl *cc, U8 **_machine_code) {
 U8 *LexPutLine(CCmpCtrl *cc, U8 *start) {
   I64 ch;
   if (!start) return NULL;
-  /* TOSRUN lexes text even from docs (CLexFile.doc holds only their
+  /* TOS lexes text even from docs (CLexFile.doc holds only their
    * binary attachments), so the line is always plain text. */
   U8 *ptr = start;
   while ((ch = *ptr++)) {
@@ -879,7 +879,7 @@ Bool Fix(I64 edf_dof_flags) {
 /* No bp is sys_code_bp, as in TempleOS. */
 static int pool_what(CBlkPool *bp) { return bp && bp == sys_data_bp ? 0 : MEM_CODE; }
 
-/* A heap of its own.  TOSRUN heaps keep private state after the
+/* A heap of its own.  TOS heaps keep private state after the
  * CHeapCtrl, so one is always made fresh; hc, if given, is not used. */
 CHeapCtrl *HeapCtrlInit(CHeapCtrl *hc, CTask *task, CBlkPool *bp) {
   return heap_new(task ? task : Fs, pool_what(bp));
@@ -924,7 +924,7 @@ void Mem32DevFree(U8 *base) {}
 U8 *Mem64DevAlloc(I64 *_pages1Gig) { return NULL; }
 void Mem64DevFree(U8 *base, I64 pages1Gig) {}
 
-/* ------------------------------------------------------------ hardware TOSRUN does not have */
+/* ------------------------------------------------------------ hardware TOS does not have */
 
 void CoreAPSethTask(void) {}
 /* MultiProc.HC: a CPU's task state segment and its two GDT entries, as
@@ -964,7 +964,7 @@ CTSS *TSSNew(I64 cpu_num) {
 
 void TSSBusy(I64 tr, Bool val) { LBEqu((U8 *)&sys_gdt + tr + 4, 9, val); }
 
-#ifdef TOSRUN_RT                   /* mp_start() does it for programs with more CPUs */
+#ifdef TOS_RT                   /* mp_start() does it for programs with more CPUs */
 static void tss_new(void) {
   if (!cpu_structs[0].tss) cpu_structs[0].tss = TSSNew(0);
 }
@@ -975,15 +975,15 @@ RT_INIT_FUN(13, TSSSize) { tss_new(); }
 /* The interrupt table.  There are no hardware interrupts to route, but
  * TempleOS code may raise software interrupts with INT n: crash.c runs
  * the handler set here, the way the CPU would (an IRET returns). */
-U8 *tosrun_idt[256];
+U8 *tos_idt[256];
 
-U8 *IntEntryGet(I64 irq) { return irq >= 0 && irq < 256 ? tosrun_idt[irq] : NULL; }
+U8 *IntEntryGet(I64 irq) { return irq >= 0 && irq < 256 ? tos_idt[irq] : NULL; }
 
 U8 *IntEntrySet(I64 irq, void *fp_new_hndlr, I64 type, I64 dpl) {
   (void)type;
   (void)dpl;
   if (irq < 0 || irq >= 256) return NULL;
-  return __atomic_exchange_n(&tosrun_idt[irq], (U8 *)fp_new_hndlr, __ATOMIC_SEQ_CST);
+  return __atomic_exchange_n(&tos_idt[irq], (U8 *)fp_new_hndlr, __ATOMIC_SEQ_CST);
 }
 void CInit(Bool first) {}
 
@@ -995,7 +995,7 @@ void PCIWriteU8(I64 bus, I64 dev, I64 fun, I64 rg, I64 val) {}
 void PCIWriteU16(I64 bus, I64 dev, I64 fun, I64 rg, I64 val) {}
 void PCIWriteU32(I64 bus, I64 dev, I64 fun, I64 rg, I64 val) {}
 
-static void no_blk_dev(void) { PrintErr((U8 *)"TOSRUN has no ATA drives: no block access.\n"); }
+static void no_blk_dev(void) { PrintErr((U8 *)"TOS has no ATA drives: no block access.\n"); }
 
 CATARep *ATAIDDrvs(CATARep *head, CATARep **_ata_drv, CATARep **_atapi_drv) {
   if (_ata_drv) *_ata_drv = NULL;
@@ -1044,7 +1044,7 @@ Bool PutSrcLink(U8 *addr, I64 cnt, U8 *buf) {
   return FALSE;
 }
 
-/* Helps pick cache and RAM disk sizes: scales with the memory TOSRUN has. */
+/* Helps pick cache and RAM disk sizes: scales with the memory TOS has. */
 I64 Scale2Mem(I64 min, I64 max, I64 limit) {
   I64 i = (sys_data_bp ? sys_data_bp : sys_code_bp)->alloced_u8s;
   if (limit <= 0 || i >= limit) return max;
@@ -1098,7 +1098,7 @@ static Bool ATARepExitAllApplications(void) {
 I64 ATARep(Bool pmt, Bool just_ide, CATARep **_head) {
   if (_head) *_head = NULL;
   if (pmt && ATARepExitAllApplications()) return 0;
-  Print((U8 *)"\nTOSRUN's drives are host folders and memory; there are no ATA drives.\n");
+  Print((U8 *)"\nTOS's drives are host folders and memory; there are no ATA drives.\n");
   return 0;
 }
 
@@ -1108,8 +1108,8 @@ U8 *Mem32DevAlloc(I64 size, I64 alignment) { return NULL; }
 
 /* ------------------------------------------------------------ AOT (Compiler/CMain.HC, Kernel/KLoad.HC) */
 
-/* hc/module.c.  A program that tosrun -o made has no compiler of TempleOS's. */
-#ifdef TOSRUN_RT
+/* hc/module.c.  A program that tos -o made has no compiler of TempleOS's. */
+#ifdef TOS_RT
 I64 Cmp(U8 *filename, U8 *map_name, U8 *out_name, I64 mapfile_drv_let) {
   PrintErr((U8 *)"Cmp: this program can't write .BIN files.\n");
   Yield();

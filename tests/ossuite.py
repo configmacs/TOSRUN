@@ -10,7 +10,7 @@ and ends it.  Here its steps are dealt out to PARTS TempleOSes (default
 as BAD if its window had a compiler error or an exception in it, or if
 it doesn't come to its end.  STEPs (names as in the suite, like Talons)
 pick some of them; "Reports" is the group at the suite's end that works
-in one window.  -n repeats everything, -a gives TOSRUN more options, like
+in one window.  -n repeats everything, -a gives TOS more options, like
 -a '--cpus 1', and -l lists the names.
 """
 import os
@@ -23,10 +23,10 @@ import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from scratch import Drives, ROOT, TOSRUN
+from scratch import Drives, ROOT, TOS
 
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-from tosrunz import read_file  # noqa: E402
+from zfile import read_file  # noqa: E402
 
 STUCK = 60      # seconds for one step; the longest takes about ten
 KNOWN = {'MorseCode': 'Except::'}       # "throw; //exit program" is how it ends
@@ -82,7 +82,7 @@ def part(root, head, steps, more):
     with open(prog, 'wb') as f:
         f.write(head + b'U0 OSTestSuite()\n{\n  CTask *task=NULL;\n' +
                 b''.join(code for _, code in steps) + b'  "@end %X\\n",task;\n}\nOSTestSuite;\n')
-    p = subprocess.Popen([TOSRUN, '--headless', '--root', root] + more + [prog],
+    p = subprocess.Popen([TOS, '--headless', '--root', root] + more + [prog],
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     lines = queue.Queue()
 
@@ -105,12 +105,12 @@ def part(root, head, steps, more):
             step = l[6:]
         elif l.startswith('@end'):
             ended = True
-        elif re.search(r'^@bad |Except:|ERROR:|Panic|tosrun: (?!C:)', l):
+        elif re.search(r'^@bad |Except:|ERROR:|Panic|\btos: (?!C:)', l):
             if KNOWN.get(step, '\n') not in l:
                 bad.append((step, re.sub(r'^@bad ', '', l)[:150]))
     p.wait()
     if not bad and (p.returncode or not ended):
-        bad.append((step, 'TOSRUN ended there, rc=%s' % p.returncode))
+        bad.append((step, 'TOS ended there, rc=%s' % p.returncode))
     return bad
 
 
@@ -130,7 +130,7 @@ def main():
         else:
             sys.exit(__doc__)
     trouble = 0
-    with Drives() as drives, tempfile.TemporaryDirectory(prefix='tosrun-ossuite-') as top:
+    with Drives() as drives, tempfile.TemporaryDirectory(prefix='tos-ossuite-') as top:
         head, steps = suite(drives.dir)
         if only_list:
             print(' '.join(name for name, _ in steps))

@@ -4,10 +4,10 @@
  * prints that came from the host's command line, and what the command
  * lines on the desktop print, goes to a TextOut as well: as UTF-8, and
  * without DolDoc commands (of one with a tag, like $LK,"tag",A="..."$,
- * the tag stays).  A TextOut is stdout, the log, which tosrun --read shows, or
+ * the tag stays).  A TextOut is stdout, the log, which tos --read shows, or
  * a connection to another program (remote.c). */
 #include "../kernel/gregs.h"
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <errno.h>
 #include <poll.h>
@@ -15,11 +15,11 @@
 #include <time.h>
 #include <unistd.h>
 
-U16 tosrun_unicode(U8 ch);
+U16 tos_unicode(U8 ch);
 
 /* A character of the screen as UTF-8: how many bytes. */
 int utf8_cell(U8 ch, char *d) {
-  U32 u = tosrun_unicode(ch);
+  U32 u = tos_unicode(ch);
   if (u < 0x80) {
     d[0] = (char)u;
     return 1;
@@ -112,7 +112,7 @@ void out_plain(TextOut *o, const U8 *s, I64 n) {
   spin_unlock_bit(&o->lock, 0);
 }
 
-#ifndef TOSRUN_RT                  /* programs: rt/term.c, rt/gfx.c */
+#ifndef TOS_RT                  /* programs: rt/term.c, rt/gfx.c */
 /* ------------------------------------------------------------ the log */
 
 /* The last megabyte. */
@@ -197,8 +197,8 @@ static sigset_t pipe_block(void) {
 
 static void std_lost(int e) {
   std_failed = std_gone = TRUE;
-  if (e != EPIPE) host_log("tosrun: stdout: %s", strerror(e));
-  else if (!opts.background && !host_watched()) tosrun_exit_sig(SIGPIPE);    /* tosrun FILE.HC | head */
+  if (e != EPIPE) host_log("tos: stdout: %s", strerror(e));
+  else if (!opts.background && !host_watched()) tos_exit_sig(SIGPIPE);    /* tos FILE.HC | head */
 }
 
 static void *std_main(void *arg) {
@@ -237,14 +237,14 @@ void std_start(void) {
   if (!done && !opts.to) {
     pthread_t t;
     done = TRUE;
-    if (!pthread_create(&t, NULL, std_main, NULL)) pthread_setname_np(t, "tosrun-stdout"), pthread_detach(t);
+    if (!pthread_create(&t, NULL, std_main, NULL)) pthread_setname_np(t, "tos-stdout"), pthread_detach(t);
     else std_direct = TRUE;
   }
   mu_unlock(&std_mu);
 }
 
 void std_write(const char *s, size_t n) {
-  if (opts.to) {                    /* a client has nothing else to do, and ends without tosrun_exit() */
+  if (opts.to) {                    /* a client has nothing else to do, and ends without tos_exit() */
     fwrite(s, 1, n, stdout);
     fflush(stdout);
     return;

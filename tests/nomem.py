@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""tests/nomem.py --- what TOSRUN does when it runs out of memory.
+"""tests/nomem.py --- what TOS does when it runs out of memory.
 
     tests/nomem.py [-j PARTS] [-s STEP] [-c] [-l] [OPERATION ...]
 
-Real memory never runs out at the same place twice, so this makes a TOSRUN
+Real memory never runs out at the same place twice, so this makes a TOS
 of its own in build/nomem, from the present sources, in which a task can
 say: my N-th allocation from here fails.  tests/nomem/Fail.HC has a
 number of operations (compile a file, copy a folder, ...) and does each
@@ -13,13 +13,13 @@ no fault, no broken heap, nothing left locked: afterwards the operation
 must work as before, and no memory of Adam's may be gone.
 
 -s STEP takes every STEP-th allocation (1: all of them; without -s some
-1500 of an operation), -j says how many TOSRUNs run side by side (8), -l
+1500 of an operation), -j says how many TOS run side by side (8), -l
 lists the operations, and -c shows at the end which C functions that
 allocate memory failed nowhere.
 
-The operations Start and Made are others: TOSRUN starts and runs a line, and
-TOSRUN makes a program (-o), with one allocation of the whole process failing,
-which one is in TOSRUN_FAIL_AT.  It must end by itself: with a message and an
+The operations Start and Made are others: TOS starts and runs a line, and
+TOS makes a program (-o), with one allocation of the whole process failing,
+which one is in TOS_FAIL_AT.  It must end by itself: with a message and an
 exit status, or having done all it was told to.
 """
 import os
@@ -34,21 +34,21 @@ from scratch import Drives, ROOT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(ROOT, 'build', 'nomem')
-TOSRUN = os.path.join(WORK, 'tosrun')
+TOS = os.path.join(WORK, 'tos')
 PROG = os.path.join(HERE, 'nomem', 'Fail.HC')
 SECS = 300
 
 # A task's user_data says it: this in the upper half, the number of
 # allocations that still are left in the lower one.
 HOOK = '''
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 #include <fcntl.h>
 #include <stdio.h>
 #include <unistd.h>
 /* tests/nomem.py: does this allocation fail?  It notes the way that led here. */
 static long fail_at = -1, fail_count;
 int fail_now(void) {
-  if (fail_at < 0) fail_at = getenv("TOSRUN_FAIL_AT") ? atol(getenv("TOSRUN_FAIL_AT")) : 0;
+  if (fail_at < 0) fail_at = getenv("TOS_FAIL_AT") ? atol(getenv("TOS_FAIL_AT")) : 0;
   if (fail_at) {
     const long n = __atomic_add_fetch(&fail_count, 1, __ATOMIC_RELAXED);
     if (n != fail_at) return 0;
@@ -64,7 +64,7 @@ int fail_now(void) {
   Fs->user_data--;
   if ((U32)Fs->user_data) return 0;
   static int fd = -2;
-  if (fd == -2) fd = getenv("TOSRUN_FAILED") ? open(getenv("TOSRUN_FAILED"), O_WRONLY | O_CREAT | O_APPEND, 0600) : -1;
+  if (fd == -2) fd = getenv("TOS_FAILED") ? open(getenv("TOS_FAILED"), O_WRONLY | O_CREAT | O_APPEND, 0600) : -1;
   extern char __executable_start[], etext[];
   void **f = __builtin_frame_address(0), *way[12] = {0};
   for (int i = 0; i < 12 && f && (char *)f[1] > __executable_start && (char *)f[1] < etext; i++, f = f[0]) way[i] = f[1];
@@ -99,7 +99,7 @@ def build():
     was = os.path.join(WORK, 'was')         # the sources as they came from here
     same = os.path.isdir(was) and not subprocess.run(
         ['diff', '-rq', os.path.join(ROOT, 'source'), was], stdout=subprocess.DEVNULL).returncode
-    if same and os.path.exists(TOSRUN) and os.path.getmtime(TOSRUN) > os.path.getmtime(__file__):
+    if same and os.path.exists(TOS) and os.path.getmtime(TOS) > os.path.getmtime(__file__):
         shutil.rmtree(new)
         return
     shutil.rmtree(old, ignore_errors=True)
@@ -111,14 +111,14 @@ def build():
     shutil.copy2(os.path.join(ROOT, 'build.sh'), WORK)
     put('kernel/mem.c', '__attribute__((noreturn)) static void out_of_memory(U64 size) {', HOOK, after=False)
     put('kernel/mem.c', 'static CMemUsed *block_new(CHeapCtrl *hc, I64 size, int how) {\n',
-        '#ifndef TOSRUN_RT\n  if (fail_now()) out_of_memory(size);\n#endif\n')
-    put('kernel/mem.c', 'U8 *disk_mem_new(I64 size) {\n', '#ifndef TOSRUN_RT\n  if (fail_now()) out_of_memory(size);\n#endif\n')
-    put('hc/prs_exp.c', 'void *palloc(Prs *p, I64 size) {\n', '#ifndef TOSRUN_RT\n  int fail_now(void);\n'
+        '#ifndef TOS_RT\n  if (fail_now()) out_of_memory(size);\n#endif\n')
+    put('kernel/mem.c', 'U8 *disk_mem_new(I64 size) {\n', '#ifndef TOS_RT\n  if (fail_now()) out_of_memory(size);\n#endif\n')
+    put('hc/prs_exp.c', 'void *palloc(Prs *p, I64 size) {\n', '#ifndef TOS_RT\n  int fail_now(void);\n'
         '  if (fail_now()) throw_(CH8("OutMem"));\n#endif\n')
     put('kernel/mend.c', '  Entry **p = place(t), *e = spare;\n  if (*p) return TRUE;\n', '  e = NULL;       /* a new one each time: it can fail */\n')
     put('../build.sh', 'LIBS="', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup ')
     r = subprocess.run([os.path.join(WORK, 'build.sh')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if 'built ./tosrun' not in r.stdout:
+    if 'built ./tos' not in r.stdout:
         sys.exit('nomem: ' + '\n'.join(l for l in r.stdout.splitlines() if not l.startswith('cc ')))
     shutil.copytree(os.path.join(ROOT, 'source'), was)
 
@@ -129,7 +129,7 @@ def operations():
 
 
 def run(root, c_drive, op, step, failed):
-    """One operation in a TOSRUN of its own: (its line, what is wrong)."""
+    """One operation in a TOS of its own: (its line, what is wrong)."""
     shutil.copytree(os.path.dirname(c_drive), root, symlinks=True)
     work = os.path.join(root, 'D')
     os.mkdir(work)
@@ -138,9 +138,9 @@ def run(root, c_drive, op, step, failed):
         f.write('#include "Fail"\nMain("%s",&Op%s,%d);\n' % (op, op, step))
     env = dict(os.environ)
     if failed:
-        env['TOSRUN_FAILED'] = failed
+        env['TOS_FAILED'] = failed
     try:
-        out = subprocess.run([TOSRUN, '--headless', '--root', root, '--mount', work, 'D:/One.HC'],
+        out = subprocess.run([TOS, '--headless', '--root', root, '--mount', work, 'D:/One.HC'],
                              env=env, cwd=work, timeout=SECS, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode('utf-8', 'replace')
     except subprocess.TimeoutExpired as e:
@@ -155,7 +155,7 @@ def run(root, c_drive, op, step, failed):
         elif re.match(r'Fault:0x|!!! ', l):
             bad.append(' '.join(x.strip() for x in lines[i:i + 14] if x.strip())[:900])
     if not line and not bad:
-        bad.append('TOSRUN ended there: ' + out[-300:])
+        bad.append('TOS ended there: ' + out[-300:])
     shutil.rmtree(root, ignore_errors=True)
     return op, line, bad
 
@@ -172,9 +172,9 @@ def whole(kind, drives, top, runs, parts):
             f.write(MADE)
         prog = os.path.join(d, 'p')
         what = ['-e', '"it runs\\n";'] if kind == 'Start' else ['--mount', d, '-o', prog, os.path.join(d, 'P.HC')]
-        env = dict(os.environ, TOSRUN_FAIL_AT=str(n), XDG_RUNTIME_DIR=d)
+        env = dict(os.environ, TOS_FAIL_AT=str(n), XDG_RUNTIME_DIR=d)
         try:
-            p = subprocess.run([TOSRUN, '--headless', '--cpus', '2'] + drives.args() + what, env=env, cwd=d, timeout=10,
+            p = subprocess.run([TOS, '--headless', '--cpus', '2'] + drives.args() + what, env=env, cwd=d, timeout=10,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             out, err = p.stdout.decode('latin-1'), p.stderr.decode('latin-1')
             failed = 'nomem: number' in err
@@ -215,7 +215,7 @@ def coverage(folder):
         for i in range(0, len(data) - 95, 96):
             ways.add(data[i:i + 96])
     addrs = sorted({int.from_bytes(w[i:i + 8], 'little') - 1 for w in ways for i in range(0, 96, 8)} - {-1})
-    r = subprocess.run(['addr2line', '-f', '-i', '-e', TOSRUN], input='\n'.join(hex(a) for a in addrs), stdout=subprocess.PIPE, text=True)
+    r = subprocess.run(['addr2line', '-f', '-i', '-e', TOS], input='\n'.join(hex(a) for a in addrs), stdout=subprocess.PIPE, text=True)
     seen = set(r.stdout.splitlines()[0::2])
     missing = []
     for d in ('kernel', 'hc'):
@@ -258,10 +258,10 @@ def main():
             sys.exit('nomem: no operation %s; -l lists them' % a)
     build()
     trouble = 0
-    with Drives() as drives, tempfile.TemporaryDirectory(prefix='tosrun-nomem-') as top:
+    with Drives() as drives, tempfile.TemporaryDirectory(prefix='tos-nomem-') as top:
         failed = os.path.join(top, 'failed')
         os.mkdir(failed)
-        for op in args or ops:                  # each of these runs is a TOSRUN of its own: not beside the others
+        for op in args or ops:                  # each of these runs is a TOS of its own: not beside the others
             if op in WHOLE:
                 line, bad = whole(op, drives, top, 250, parts)
                 print('%-5s %-10s %s' % ('BAD' if bad else 'ok', op, line), flush=True)

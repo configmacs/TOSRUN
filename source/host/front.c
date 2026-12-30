@@ -1,17 +1,17 @@
 /* front.c --- the screen in another program, such as Emacs.
  *
- * A front end shows TOSRUN's screen and has a keyboard and a mouse for it.
- * It talks to TOSRUN over a Unix socket: its own (--emacs-socket PATH: TOSRUN
- * connects there, and ends when the connection does), or that of a TOSRUN
+ * A front end shows TOS's screen and has a keyboard and a mouse for it.
+ * It talks to TOS over a Unix socket: its own (--emacs-socket PATH: TOS
+ * connects there, and ends when the connection does), or that of a TOS
  * that runs already, after an "attach" (remote.c).  Any number of them
  * can be there at once.
  *
- * TOSRUN to the front end: frames, each "F <length>\n" then <length> bytes
+ * TOS to the front end: frames, each "F <length>\n" then <length> bytes
  * of PNG (the view, 640x480 pixels unless --view or a "v" says otherwise;
  * 16-color palette), at most about 30 a second, only when the screen
  * changed.
  *
- * The front end to TOSRUN: lines of text.
+ * The front end to TOS: lines of text.
  *   c <code> <mods>     a character key: <code> is its ASCII code
  *   n <name> <mods>     a named key: escape return tab backspace up ...
  *   d <name>            the key goes down, and stays down until ...
@@ -21,16 +21,16 @@
  *                       front end that is not told when it comes up (Emacs).
  *                       It is sent again for each repeat of the key
  *   x <display> <file>  the X display that the user's keyboard is on, and
- *                       $XAUTHORITY or -: TOSRUN asks there which keys are down
+ *                       $XAUTHORITY or -: TOS asks there which keys are down
  *   k <0|1>             1: the front end has the keyboard; 0: no longer
  *   m <x> <y> <bttns>   the mouse at x,y (pixels of the picture), buttons as bits
  *   w <delta>           the mouse wheel: +1 down, -1 up
  *   v <x> <y> <w> <h>   show this part of the canvas
  *   f <w> <h>           a view with the shape of a place of this size, as
  *                       --view fit has it for the window
- *   q                   end TOSRUN
+ *   q                   end TOS
  * <mods> is a word of the letters C (ctrl), M (alt), S (shift), or "-". */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <errno.h>
 #include <sys/socket.h>
@@ -431,8 +431,8 @@ void front_main(int fd, const char *had, size_t n) {
     free(t);
     return;
   }
-  pthread_setname_np(frames, "tosrun-front");
-  pthread_setname_np(keys, "tosrun-keys");
+  pthread_setname_np(frames, "tos-front");
+  pthread_setname_np(keys, "tos-keys");
   __atomic_add_fetch(&fronts, 1, __ATOMIC_RELAXED);
   for (;;) {
     char *start = buf, *nl;
@@ -441,7 +441,7 @@ void front_main(int fd, const char *had, size_t n) {
       mu_lock(&t->mu);
       Bool on = line(t, start);
       mu_unlock(&t->mu);
-      if (!on) tosrun_close();
+      if (!on) tos_close();
       start = nl + 1;
     }
     have = (size_t)(buf + have - start);
@@ -475,11 +475,11 @@ static void *own_main(void *arg) {
   free(arg);
   front_main(o.fd, "", 0);
   close(o.fd);
-  if (o.ends) tosrun_close();
+  if (o.ends) tos_close();
   return NULL;
 }
 
-/* Connect to the front end that listens at path; with ends, TOSRUN ends when
+/* Connect to the front end that listens at path; with ends, TOS ends when
  * it goes away.  Why it can't, or NULL. */
 const char *front_connect(const char *path, Bool ends) {
   static char why[200];

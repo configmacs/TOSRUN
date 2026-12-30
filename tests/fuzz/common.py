@@ -1,5 +1,5 @@
 """What fuzz.py and reduce.py share: drives with TempleOS's own compiler in
-them, and both(): programs, compiled and run by TOSRUN's compiler and by it."""
+them, and both(): programs, compiled and run by TOS's compiler and by it."""
 import os
 import re
 import shutil
@@ -9,13 +9,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 WORK = os.path.join(ROOT, 'build', 'fuzz')
-TOSRUN = os.environ.get('TOSRUN', os.path.join(ROOT, 'tosrun'))
+TOS = os.environ.get('TOS', os.path.join(ROOT, 'tos'))
 PARTS = 6
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from gen import PRE  # noqa: E402
-from tosrunz import read_file  # noqa: E402
+from zfile import read_file  # noqa: E402
 
-# What TempleOS's compiler needs so that it can run beside TOSRUN's, as a program.
+# What TempleOS's compiler needs so that it can run beside TOS's, as a program.
 CHANGES = {
     'AsmInit.HC': [(b'  adam_task->hash_table->next=cmp.asm_hash;\n', b'')],
     'CExts.HC': [(rb'(?m)^import .*\n', b''), (rb'\bCMP_TEMPLATES', b'OCMP_TEMPLATES'),
@@ -44,12 +44,12 @@ def ora(a):
 
 
 def drives(k):
-    """The folder of TOSRUN number k: TempleOS without patches, and its compiler."""
+    """The folder of TOS number k: TempleOS without patches, and its compiler."""
     top = '%s/%d' % (WORK, k)
     if not (os.path.exists(top + '/ready') and os.path.isdir(top + '/C')):
         shutil.rmtree(top, ignore_errors=True)
         os.makedirs(top)
-        r = subprocess.run([TOSRUN, '--install', top + '/C', '--no-patch'],
+        r = subprocess.run([TOS, '--install', top + '/C', '--no-patch'],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if r.returncode:
             sys.exit('fuzz: ' + r.stdout.decode('latin-1'))
@@ -58,8 +58,8 @@ def drives(k):
     return top
 
 
-def tosrun(k, prog, quit=100):
-    p = subprocess.run([TOSRUN, '--headless', '--no-patch', '--quit', str(quit), '--root', drives(k), prog],
+def tos(k, prog, quit=100):
+    p = subprocess.run([TOS, '--headless', '--no-patch', '--quit', str(quit), '--root', drives(k), prog],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return p.stdout.decode('latin-1')
 
@@ -67,7 +67,7 @@ def tosrun(k, prog, quit=100):
 RUN = r'''Option(OPTf_WARN_UNUSED_VAR,OFF);
 #include "::/Fz/%(fn)s/PRE"
 I64 TPut(U8 *st) {return ExePutS(st);}
-//TempleOS's code finds Fs at FS:[0], where TOSRUN has something else.
+//TempleOS's code finds Fs at FS:[0], where TOS has something else.
 U0 TCaught() {Fs->catch_except=TRUE;}
 I64 TExcept() {return Fs->except_ch;}
 #include "::/Ora/ora"
@@ -97,7 +97,7 @@ Both(1);
 
 
 def both(srcs, fn, k, quit=100, rename=False):
-    """The output of each program, [(by TOSRUN's compiler, by TempleOS's)], and all of it."""
+    """The output of each program, [(by TOS's compiler, by TempleOS's)], and all of it."""
     top = drives(k)
     d = '%s/C/Fz/%s' % (top, fn)
     shutil.rmtree(d, ignore_errors=True)
@@ -106,7 +106,7 @@ def both(srcs, fn, k, quit=100, rename=False):
         open('%s/T%d.HC' % (d, i), 'w').write(re.sub(r'\bT\d+(?=[_"])', 'T%d' % i, s) if rename else s)
     open(d + '/PRE.HC', 'w').write(PRE)
     open(d + '/Run.HC', 'w').write(RUN % dict(fn=fn, count=len(srcs)))
-    out = tosrun(k, d + '/Run.HC', quit)
+    out = tos(k, d + '/Run.HC', quit)
     shutil.rmtree(d, ignore_errors=True)
     a, _, b = out.partition('\n=====\n')
 

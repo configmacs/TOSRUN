@@ -10,7 +10,7 @@
  * The window, Emacs and screenshots show the picture, scrn_get(): the
  * view (kernel/canvas.c), put together from vga_mem and what was drawn
  * outside of it.  vga_gen changes whenever the picture does. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include "../kernel/kernel.h"
 #include <sys/mman.h>
@@ -42,13 +42,13 @@ void vga_init(void) {
   vga_gen++;
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_WEAK(rt_show);                  /* rt/x11.c waits for that */
 #endif
 
 static inline void touch(void) {
   __atomic_add_fetch(&vga_gen, 1, __ATOMIC_RELEASE);
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   if (rt_show) rt_show();
 #endif
 }
@@ -224,7 +224,7 @@ void HostScrnUpdatePlanar(U8 *planes, Bool flush) {
 
 /* ------------------------------------------------------------ PNG */
 
-#ifndef TOSRUN_RT                  /* a program makes its own: rt/shot.c */
+#ifndef TOS_RT                  /* a program makes its own: rt/shot.c */
 #include <png.h>
 
 typedef struct PngOut { void (*out)(void *arg, const U8 *p, size_t n); void *arg; } PngOut;

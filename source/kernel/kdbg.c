@@ -6,8 +6,8 @@
  * prompt flag of its compiler control.  Panic() and Dbg() reach it with
  * INT I_DBG; here they call Fault2() directly.
  *
- * Programs that tosrun -o makes have the reports, but no debugger: rt/fault.c. */
-#include "../tosrun.h"
+ * Programs that tos -o makes have the reports, but no debugger: rt/fault.c. */
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 #include "../host/host.h"
@@ -225,7 +225,7 @@ void Dr(CTask *task) {
   Print((U8 *)"RIP:%016X\n", task->rip);
 }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 #define RAWDR_COL 40
 
 /* The registers in a box at the right of the raw screen, for the
@@ -422,7 +422,7 @@ Bool dbg_tells(void) {
  * that did, or the window; or all is typed that was to be.  Nothing else goes on as long
  * as it waits: so, after a while, it does what G does, or G2 at a break
  * point.  In the background that is longer: people type there with one
- * tosrun --to ID after the other.  *since: when nobody was there first, 0 at
+ * tos --to ID after the other.  *since: when nobody was there first, 0 at
  * the start.
  *
  * A program can wait here too, with EdLite(), or as it has turned the modes
@@ -454,7 +454,7 @@ Bool dbg_waits(F64 *since) {
   if (!*since) *since = tS();
   if (tS() < *since + (opts.background ? 60 : 10)) return FALSE;
   if (prog) {
-    host_log("tosrun: %s waits for a key with all others stopped, and nobody is there: it gets <SHIFT-ESC>", Fs->task_name);
+    host_log("tos: %s waits for a key with all others stopped, and nobody is there: it gets <SHIFT-ESC>", Fs->task_name);
     *since = 0;
     return TRUE;
   }
@@ -496,7 +496,7 @@ static void Dbg2(void) {
 
 static void Fault3(I64 fault_num, Bool alone) {
   if (!alone) {
-    Print((U8 *)"\n\tTOSRUN Debugger\n\n>Help;\t//For help.\n\n");
+    Print((U8 *)"\n\tTOS Debugger\n\n>Help;\t//For help.\n\n");
     Beep(62, TRUE);
   }
   if (fault_num == I_DBG) {
@@ -526,7 +526,7 @@ static Bool same_again(I64 fault_num) {
   task_num = Fs->task_num;
   rip = Fs->rip;
   if (n == REPORTS_SAME)
-    host_log("tosrun: %s: Fault 0x%02lX at the same place again and again: no more reports of that", Fs->task_name, fault_num);
+    host_log("tos: %s: Fault 0x%02lX at the same place again and again: no more reports of that", Fs->task_name, fault_num);
   return n++ >= REPORTS_SAME;
 }
 
@@ -703,7 +703,7 @@ void hw_fault_unwound(void *rbp) {
 }
 
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 #define after_fault(rip) ((void)0)
 #else
 __thread CTask *end_failed;
@@ -724,7 +724,7 @@ static void after_fault(U64 rip) {
  * yields, and is hardly ever where the timer could interrupt it: so what
  * waits for that, a key or that it is to end, comes here. */
 static void fault_over(void) {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   if (task_ending) return;         /* there is a catch for that: Exit() would come to the same place again */
 #endif
   IRQ_POLL();
@@ -758,7 +758,7 @@ void hw_fault(I64 num, I64 err, U64 addr, U64 rip, U64 rsp) {
   thr(CH8("Fault"));
 }
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 /* The C compiler's check: somebody has written over the stack of the C
  * function that would return now. */
 __attribute__((noreturn)) void __stack_chk_fail(void) {
@@ -842,7 +842,7 @@ void hw_fault_throw(void) {
 void bpts_live(CTask *t, Bool on) {
   I64 n = 0;
   for (CBpt **p = &t->bpt_lst, *b; (b = *p); p = &b->next) {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
     if (!in_mem((U64)b, sizeof(CBpt)) || !in_mem((U64)b->addr, 1) || n++ > 10000) {
       *p = NULL;                       /* the list was written over */
       return;
@@ -852,7 +852,7 @@ void bpts_live(CTask *t, Bool on) {
   }
 }
 
-/* The registers tosrun_irq_entry saved (irq.c), by TempleOS number. */
+/* The registers tos_irq_entry saved (irq.c), by TempleOS number. */
 static U64 *frame_reg(U64 *frame, I64 i) {
   static const signed char slot[16] = {-2, -3, -4, -5, 2, 0, -6, -7, -8, -9, -10, -11, -12, -13, -14, -15};
   return frame + slot[i];
@@ -893,7 +893,7 @@ void irq_dbg(I64 num, U64 *frame) {
 void Dbg_hc(U8 *msg, I64 msg_num) { Panic_hc(msg, msg_num, FALSE); }
 
 void Dbg_hook(void) { Dbg_hc(NULL, 0); }
-#endif /* TOSRUN_RT */
+#endif /* TOS_RT */
 
 void DocUnlock_hook(CDoc *doc) {
   I64 a = (I64)doc;

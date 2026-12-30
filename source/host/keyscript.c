@@ -14,7 +14,7 @@
  *   or right button there; {LDOWN} {LUP} {RDOWN} {RUP} press or release
  *   (a drag: {LDOWN}{MS:x,y}{LUP}).
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <poll.h>
 #include <time.h>
@@ -146,7 +146,7 @@ static void special(const char *s, I64 n) {
   else if (pc)
     host_key(pc, up);
   else
-    host_log("tosrun: --type: unknown key {%.*s}", (int)n, s);
+    host_log("tos: --type: unknown key {%.*s}", (int)n, s);
 }
 
 /* Type the text. */
@@ -168,7 +168,7 @@ void key_script(const char *text) {
     else if (pc)
       press(pc, sh, FALSE, FALSE);
     else
-      host_log("tosrun: --type: no key for %#x", (unsigned char)*p);
+      host_log("tos: --type: no key for %#x", (unsigned char)*p);
     p += *p == '{' && p[1] == '{' ? 2 : 1;
   }
   mu_unlock(&mu);

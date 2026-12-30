@@ -1,11 +1,11 @@
 /* misc.c --- small kernel services: logging, panics, the character set. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../host/host.h"
 
-int tosrun_verbose;
+int tos_verbose;
 
-#ifndef TOSRUN_RT                  /* rt/main.c */
+#ifndef TOS_RT                  /* rt/main.c */
 /* What goes to stderr comes after what went to stdout before. */
 void host_log(const char *fmt, ...) {
   va_list ap;
@@ -17,8 +17,8 @@ void host_log(const char *fmt, ...) {
   background_log_cut();
 }
 
-void tosrun_dbg(const char *fmt, ...) {
-  if (!tosrun_verbose) return;
+void tos_dbg(const char *fmt, ...) {
+  if (!tos_verbose) return;
   va_list ap;
   va_start(ap, fmt);
   fputs("[dbg] ", stderr);
@@ -31,11 +31,11 @@ void Panic(const char *msg, ...) {
   va_list ap;
   std_wait(1);
   va_start(ap, msg);
-  fputs("tosrun: panic: ", stderr);
+  fputs("tos: panic: ", stderr);
   vfprintf(stderr, msg, ap);
   va_end(ap);
   fputc('\n', stderr);
-  tosrun_exit(2);
+  tos_exit(2);
 }
 #endif
 
@@ -68,4 +68,4 @@ static const U16 glyphs[256] = {
 };
 
 /* What TempleOS's font shows for a character. */
-U16 tosrun_unicode(U8 ch) { return glyphs[ch]; }
+U16 tos_unicode(U8 ch) { return glyphs[ch]; }

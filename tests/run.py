@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""tests/run.py --- TOSRUN's tests.
+"""tests/run.py --- TOS's tests.
 
     tests/run.py [-j N] [-v] [TEST.HC ...]
 
-Each test is a HolyC file in tests/ that TOSRUN runs (tosrun --headless
+Each test is a HolyC file in tests/ that TOS runs (tos --headless
 TEST.HC), with a header of // lines that say what to expect:
 
     //test: what it tests
-    //args: --cpus 4              more tosrun options
+    //args: --cpus 4              more tos options
     //folder: D                   an empty Linux folder of its own, as drive D:, where it starts
     //type: S;{ENTER}             keys to type (--type) once the program runs
     //expect: TEXT                a line of output that contains TEXT ...
     //expect-re: REGEX            ... or matches REGEX; in this order
     //rc: 1                       the exit status (default 0)
     //secs: 30                    the time limit (default 40)
-    //mem: 1000                   so many MB for TOSRUN's data (ulimit -d), not all that there is
+    //mem: 1000                   so many MB for TOS's data (ulimit -d), not all that there is
     //needs: 3000                 so many MB must be available on this computer: else the test
                                   waits for them a little, and is skipped; with //mem: about
-                                  that many less what TOSRUN itself never really uses of them
+                                  that many less what TOS itself never really uses of them
 
 Output is the program's text plus the debugger's.  With no tests named,
 all of tests/*.HC run, a few at a time, on a fresh TempleOS.  They share
@@ -33,7 +33,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from scratch import Drives, TOSRUN
+from scratch import Drives, TOS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -77,8 +77,8 @@ def run(path, drives):
         if time.time() > t0 + 10:
             return path, t, time.time() - t0, None, ''
         time.sleep(0.2)
-    cmd = [TOSRUN, '--headless', '--quit', str(t['secs'])] + drives.args(t['args']) + t['args']
-    folder = tempfile.mkdtemp(prefix='tosrun-test-', dir=FAST) if t['folder'] else None
+    cmd = [TOS, '--headless', '--quit', str(t['secs'])] + drives.args(t['args']) + t['args']
+    folder = tempfile.mkdtemp(prefix='tos-test-', dir=FAST) if t['folder'] else None
     if folder:
         cmd += ['--mount', t['folder'] + ':' + folder]
     if t['type']:
@@ -125,8 +125,8 @@ def main():
             verbose = True
         else:
             sys.exit(__doc__)
-    if not os.path.exists(TOSRUN):
-        sys.exit('no %s: run ./build.sh' % TOSRUN)
+    if not os.path.exists(TOS):
+        sys.exit('no %s: run ./build.sh' % TOS)
     tests = [os.path.abspath(a) for a in args] or sorted(
         os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith('.HC'))
     failed = skipped = 0

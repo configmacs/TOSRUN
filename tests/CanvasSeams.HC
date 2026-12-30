@@ -1,4 +1,4 @@
-//test: random shapes across the edges of the screen, where TempleOS's code draws one part and TOSRUN's the other, match copies far outside
+//test: random shapes across the edges of the screen, where TempleOS's code draws one part and TOS's the other, match copies far outside
 //args: --view=-200,-200,8192,8192
 //expect: what stays
 //expect: done 3600

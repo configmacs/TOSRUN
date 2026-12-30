@@ -1,14 +1,13 @@
-/* tosrun.h --- shared declarations for TOSRUN, the TempleOS
- * Compatibility Layer: a TempleOS-on-Linux runtime.
+/* tos.h --- shared declarations for TOS, TempleOS as a Linux program.
  *
- * TOSRUN runs TempleOS programs as a Linux process.  It has its own
- * HolyC compiler (source/hc), its own kernel (source/kernel) and Adam core
- * (source/adam), and a host layer for the screen, keyboard, mouse and PC
- * speaker (source/host).  Every structure HolyC code can see uses the
- * byte-exact layouts in gen/tosrun.h, generated from the TempleOS headers.
+ * It has its own HolyC compiler (source/hc), its own kernel (source/kernel),
+ * and a host layer for the screen, keyboard, mouse and PC speaker
+ * (source/host).  All else is TempleOS's own HolyC code.  Every structure
+ * HolyC code can see uses the byte-exact layouts in gen/tos.h, generated from
+ * the TempleOS headers.
  */
-#ifndef TOSRUN_H
-#define TOSRUN_H
+#ifndef TOS_H
+#define TOS_H
 
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -19,7 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
-#include "gen/tosrun.h"
+#include "gen/tos.h"
 
 #define TRUE  1
 #define FALSE 0
@@ -57,7 +56,7 @@ static inline void cpu_pause(void) { __builtin_ia32_pause(); }
 /* A TempleOS-style spinlock on one bit (LBts/LBtr with PAUSE).  The locks
  * that a thread has are written down: C code that has one isn't
  * interrupted (irq.c), and a fault in it gives them back (locks_drop()). */
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 typedef struct HeldLock {
   void *at;                          /* NULL: it waits for that one */
   I64 bit;                           /* -1: a pthread_mutex_t */
@@ -84,11 +83,11 @@ static inline void lock_back(void *at, I64 bit) {
 void spin_lock_wait(U8 *b, U8 m);    /* sched.c */
 static inline void spin_lock_bit(void *bits, I64 bit) {
   U8 *b = (U8 *)bits + (bit >> 3), m = (U8)(1 << (bit & 7));
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   HeldLock *h = lock_wanted();
 #endif
   if (__builtin_expect(__atomic_fetch_or(b, m, __ATOMIC_ACQUIRE) & m, 0)) spin_lock_wait(b, m);
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   h->bit = bit;
   h->at = bits;
 #endif
@@ -96,22 +95,22 @@ static inline void spin_lock_bit(void *bits, I64 bit) {
 /* The same where nobody changes the other bits of the byte. */
 static inline void spin_unlock_only(void *bits, I64 bit) {
   U8 *b = (U8 *)bits + (bit >> 3), m = (U8)(1 << (bit & 7));
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   lock_back(bits, bit);
 #endif
   __atomic_store_n(b, (U8)(__atomic_load_n(b, __ATOMIC_RELAXED) & ~m), __ATOMIC_RELEASE);
 }
 static inline void spin_unlock_bit(void *bits, I64 bit) {
   U8 *b = (U8 *)bits + (bit >> 3), m = (U8)(1 << (bit & 7));
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   lock_back(bits, bit);
 #endif
   __atomic_fetch_and(b, (U8)~m, __ATOMIC_RELEASE);
 }
 
 extern CTask *adam_task;
-extern int tosrun_verbose;
-extern Bool tosrun_tee;        /* copy every task's text to stdout */
+extern int tos_verbose;
+extern Bool tos_tee;        /* copy every task's text to stdout */
 
 /* Fixes for bugs of TempleOS's kernel and compiler, which are C here:
  * built-in patches (host/install.c), on unless the command line says
@@ -119,7 +118,7 @@ extern Bool tosrun_tee;        /* copy every task's text to stdout */
 enum { FIX_FLOAT_LITERALS, FIX_FLOAT_COMPARE, FIX_LARGE_ANGLES, FIX_POW, FIX_DECEMBER, FIX_ROOT_DIR,
        FIX_EXCEPT_CODE,
        FIX_NUM };
-extern U8 tosrun_fix[FIX_NUM];
+extern U8 tos_fix[FIX_NUM];
 
 /* ------------------------------------------------------------ memory (kernel/mem.c) */
 
@@ -140,7 +139,7 @@ static inline Bool mem_addr(U64 a) {
   const MemRegion *m = mem_region(a);
   return (a >= m->base && a < m->low_end) || (a >= m->high_base && a < m->limit);
 }
-#define RT_VARS_END 0x70000000UL   /* what a program of tosrun -o has itself ends below that */
+#define RT_VARS_END 0x70000000UL   /* what a program of tos -o has itself ends below that */
 
 void mem_init(void);
 extern int mem_prot;               /* the PROT_ flags of TempleOS's memory */
@@ -152,7 +151,7 @@ extern int mem_prot;               /* the PROT_ flags of TempleOS's memory */
 enum { MEM_SYS = 1, MEM_CODE = 2, MEM_ZERO = 4, MEM_THIN = 8, MEM_LITTLE = 16 };
 void *pages_alloc(I64 size, I64 want, int what);
 Bool host_mem_left(I64 size);             /* for C code that needs much */
-void *host_need(void *p);                 /* p; without memory (NULL) TOSRUN ends: for tosrun -o */
+void *host_need(void *p);                 /* p; without memory (NULL) TOS ends: for tos -o */
 Bool pages_free(void *p, I64 used);       /* used: more than that was not written to; ALL_USED: who knows */
 #define ALL_USED I64_MAX
 Bool page_guard(U8 *page, Bool on);       /* a page below a stack, which can't be read */
@@ -317,17 +316,17 @@ static inline void QueRem(void *e) {
 /* ------------------------------------------------------------ misc */
 
 __attribute__((noreturn)) void Panic(const char *msg, ...);
-__attribute__((noreturn)) void tosrun_exit(int status);  /* from any thread */
-__attribute__((noreturn)) void tosrun_close(void);     /* the same, but the user wants it */
-__attribute__((noreturn)) void tosrun_exit_sig(int sig);
+__attribute__((noreturn)) void tos_exit(int status);  /* from any thread */
+__attribute__((noreturn)) void tos_close(void);     /* the same, but the user wants it */
+__attribute__((noreturn)) void tos_exit_sig(int sig);
 __attribute__((noreturn)) void no_start(const char *why);
-void tosrun_at_exit(void (*fn)(void));
-void tosrun_cleanup(void);
+void tos_at_exit(void (*fn)(void));
+void tos_cleanup(void);
 void signals_init(void);
 void signals_undo(void);
 void signals_no_pipe(void);
 void signals_no_limit(void);
-void tosrun_dbg(const char *fmt, ...);        /* to stderr when verbose */
+void tos_dbg(const char *fmt, ...);        /* to stderr when verbose */
 F64 tS(void);
 I64 GetTSC(void);
 void host_log(const char *fmt, ...);            /* always to stderr */

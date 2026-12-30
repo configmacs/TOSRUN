@@ -12,7 +12,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tosrunz import read_file   # noqa: E402
+from zfile import read_file   # noqa: E402
 
 
 def table(path):

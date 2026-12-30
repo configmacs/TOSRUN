@@ -11,12 +11,12 @@
  * the next interrupt.  Work reaches other CPUs as jobs (JobQue, Spawn with
  * a target CPU) and an interrupt wakes them.
  *
- * In TOSRUN every TempleOS CPU is a host thread, so TempleOS programs run
+ * In TOS every TempleOS CPU is a host thread, so TempleOS programs run
  * on all the host's cores.  CPU 0 is the thread that boots (Adam).  Each
  * task has its own stack, in its data heap, and task_switch() (arch.S) swaps
  * register sets within a thread.  A Seth task runs on its thread's own
  * stack.  A halt becomes a futex wait that other CPUs can cut short. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 #include <time.h>
@@ -26,7 +26,7 @@
 #include <sys/syscall.h>
 #include <sys/mman.h>
 
-#ifdef TOSRUN_RT                   /* a program without a keyboard has none of these */
+#ifdef TOS_RT                      /* a program without a keyboard has none of these */
 RT_WEAK(host_irq_poll);
 RT_WEAK(host_irq_pending);
 RT_WEAK(kbd_tick);
@@ -98,7 +98,7 @@ void core_wake(CCPU *c) {
 void irq_ipi(I64 vec, I64 cpu);              /* irq.c */
 Bool irq_ipi_pending(I64 cpu);
 void irq_ipi_run(void);
-#ifdef TOSRUN_RT                   /* with MPInt() */
+#ifdef TOS_RT                   /* with MPInt() */
 RT_WEAK(irq_ipi_pending);
 RT_WEAK(irq_ipi_run);
 #define irq_ipi_pending(cpu) (irq_ipi_pending && irq_ipi_pending(cpu))
@@ -165,10 +165,10 @@ static void *timer_thread(void *arg) {
 static void timer_start(void) {
   pthread_t th;
   if (pthread_create(&th, NULL, timer_thread, NULL)) Panic("can't start a thread");
-  pthread_setname_np(th, "tosrun-timer");
+  pthread_setname_np(th, "tos-timer");
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 /* Without it jiffies move when a CPU has nothing to run, which does for
  * programs that don't look at them.  (Sleep() does it too.) */
 void rt_timer(void) {
@@ -688,9 +688,9 @@ __attribute__((used)) static void csg_free_stk(void) {
 }
 
 __asm__(".pushsection .text\n"
-        ".globl tosrun_call_stk_grow\n"
-        ".type tosrun_call_stk_grow,@function\n"
-        "tosrun_call_stk_grow:\n"
+        ".globl tos_call_stk_grow\n"
+        ".type tos_call_stk_grow,@function\n"
+        "tos_call_stk_grow:\n"
         " push %rbp\n mov %rsp,%rbp\n"
         " push %rsi\n push %rdi\n push %r10\n push %r11\n"   /* HolyC callers keep these */
         " sub $16,%rsp\n and $-16,%rsp\n"                      /* -40(%rbp): the result */
@@ -707,7 +707,7 @@ __asm__(".pushsection .text\n"
         " mov -40(%rbp),%rax\n mov 40(%rbp),%rcx\n"
         " lea -32(%rbp),%rsp\n pop %r11\n pop %r10\n pop %rdi\n pop %rsi\n pop %rbp\n"
         " pop %rdx\n lea 32(%rsp,%rcx,8),%rsp\n jmp *%rdx\n"   /* pop all the arguments */
-        ".size tosrun_call_stk_grow,.-tosrun_call_stk_grow\n"
+        ".size tos_call_stk_grow,.-tos_call_stk_grow\n"
         ".popsection\n");
 
 /* C code that calls itself for each level of what it is given, as the
@@ -988,7 +988,7 @@ static void resume_hooks(void) {
 }
 
 /* The task each CPU runs, for irq.c's watcher. */
-CTask *volatile tosrun_cpu_task[MP_PROCESSORS_NUM];
+CTask *volatile tos_cpu_task[MP_PROCESSORS_NUM];
 
 CTask *task_running(void) { return running; }
 
@@ -997,7 +997,7 @@ static void switch_to(CTask *t, I64 rsp) {
   Gs->swap_cnter++;
   t->swap_cnter++;
   cur_task = t;
-  tosrun_cpu_task[CPU_NUM] = t;
+  tos_cpu_task[CPU_NUM] = t;
   if (t == running) {
     resume_hooks();
     return;
@@ -1013,7 +1013,7 @@ static void switch_to(CTask *t, I64 rsp) {
   self = running;
   book_rsp(left);
   cur_task = self;
-  tosrun_cpu_task[CPU_NUM] = self;
+  tos_cpu_task[CPU_NUM] = self;
   if (self->bpt_lst && !Bt(&self->task_flags, TASKf_DISABLE_BPTS)) bpts_live(self, TRUE);
   resume_hooks();
 }
@@ -1073,7 +1073,7 @@ static Bool ctrls_ok(CTask *t) {
 static void ctrls_drop(CTask *t) {
   if (!TaskValidate(t)) return;
   QueInit(&t->next_ctrl);
-  host_log("tosrun: %s: the controls of its window don't work: it has none any more", t->task_name);
+  host_log("tos: %s: the controls of its window don't work: it has none any more", t->task_name);
 }
 
 /* The task that the window manager is at, or NULL. */
@@ -1145,7 +1145,7 @@ CTask *sysf_key_event(CTask *t) {
   return t;
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 static CTask *(*key_event)(CTask *t);        /* only with a window are there such keys */
 RT_INIT(60, rt_gfx) { key_event = sysf_key_event; }
 #define sysf_key_event(t) (key_event ? key_event(t) : (t))
@@ -1195,7 +1195,7 @@ static Bool dying_due(void) {
 
 static I64 dying_reap(I64 ahead);
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 static CTask *end_other(CTask *t) {
   cur_task = t;                    /* TaskEnd() works on Fs */
   t = (CTask *)TaskEnd();
@@ -1318,7 +1318,7 @@ Bool any_task(Bool (*f)(CTask *t, void *arg), void *arg) {
   return res;
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_WEAK(prs_task_gone);
 #define HAS_PRS (prs_task_gone != NULL)
 #else
@@ -1366,7 +1366,7 @@ I64 TaskEnd(void) {
     Kill(task->parent_task, FALSE, FALSE);
     return (I64)task->parent_task;
   }
-  prog_task_end(task);      /* tosrun file.HC ends with its task */
+  prog_task_end(task);      /* tos file.HC ends with its task */
   doc_locks_end(task);
   DrvsRelease();
   BlkDevsRelease();
@@ -1422,7 +1422,7 @@ I64 TaskEnd(void) {
   return (I64)tmpt;
 }
 
-#ifdef TOSRUN_RT                   /* only where a task can have functions of its own */
+#ifdef TOS_RT                   /* only where a task can have functions of its own */
 RT_WEAK(task_left_in_use);
 #define HAS_LEFT (task_left_in_use != NULL)
 #else
@@ -1496,12 +1496,12 @@ static void dying_hurry(void) {
 void TaskEndNow(void) {
   CTask *self = running;
   if (self == Gs->seth_task) throw_(CH8("SethExit"));
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   prog_task_ends(self);
 #endif
   for (;;) {
     cur_task = self;
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
     CTask *next = (CTask *)TaskEnd();
 #else
     CTask *volatile next = Gs->seth_task;
@@ -1552,7 +1552,7 @@ Bool Kill(CTask *task, Bool wait, Bool just_break) {
       if (task != sys_winmgr_task) {
         for (I64 i = 0; i < mp_cnt; i++)
           if (task == cpu_structs[i].seth_task) return FALSE;
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
         irq_init();                /* it may never yield */
 #endif
         LBts(&task->task_flags, TASKf_KILL_TASK);
@@ -1739,7 +1739,7 @@ void UserTaskCont(void) {
         cont = FALSE;
         broken = !hw_faulting(Fs) && Fs != Gs->seth_task;    /* out of the debugger first */
       } else
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
       if (Fs->except_ch == DBG_LEFT) {
         Fs->catch_except = TRUE;
         cont = FALSE;
@@ -1749,7 +1749,7 @@ void UserTaskCont(void) {
     } KEND
   } while (cont);
   if (broken) {
-    host_log("tosrun: %s: its command line doesn't work any more: it ends", Fs->task_name);
+    host_log("tos: %s: its command line doesn't work any more: it ends", Fs->task_name);
     Exit();
   }
 }
@@ -1758,7 +1758,7 @@ void Dbg_hook(void);
 
 /* What ::/Home/HomeSys.HC has for a new task with a window.  In a program
  * it is a plain one (rt/gfx.c), if it has windows. */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 void rt_terminal(Bool whole_screen) __attribute__((weak));
 #define task_start(name) (rt_terminal ? rt_terminal(FALSE) : (void)0)
 #else
@@ -1811,7 +1811,7 @@ static void cpu_struct_init(I64 num, CCPU *c, CTask *seth) {
 }
 
 /* TempleOS's CPUStructInit: a CPU's idle task, a whole task that is
- * never queued (TempleOS switches to it to halt; TOSRUN halts in
+ * never queued (TempleOS switches to it to halt; TOS halts in
  * idle_wait()).  Until mp_start() makes them, the CPU's is a stub. */
 static CTask *idle_task_new(I64 num) {
   CTask *t = task_new(NULL, NULL, (U8 *)"Idle Task", adam_task, 0, 0);
@@ -1823,7 +1823,7 @@ static CTask *idle_task_new(I64 num) {
   return t;
 }
 
-#ifdef TOSRUN_RT                   /* TempleOS's reports look at it */
+#ifdef TOS_RT                   /* TempleOS's reports look at it */
 static void idle_new(void) {
   if (!mem_addr((U64)cpu_structs[0].idle_task)) cpu_structs[0].idle_task = idle_task_new(0);
 }
@@ -1876,7 +1876,7 @@ static void *core_thread(void *arg) {
 CTSS *TSSNew(I64 cpu_num);
 
 /* Core0StartMP: one Seth task and host thread per extra CPU, as far as
- * the host lets TOSRUN have so many threads. */
+ * the host lets TOS have so many threads. */
 void mp_start(I64 n) {
   n = ClampI64(n, 1, MP_PROCESSORS_NUM);
   cpu_structs[0].tss = TSSNew(0);
@@ -1889,12 +1889,12 @@ void mp_start(I64 n) {
     const int e = pthread_create(&th, &at, core_thread, &cpu_structs[i]);
     pthread_attr_destroy(&at);
     if (e) {
-      host_log("tosrun: can't start CPU%02X: %s", (int)i, strerror(e));
+      host_log("tos: can't start CPU%02X: %s", (int)i, strerror(e));
       n = i;
       break;
     }
     char nm[16];
-    snprintf(nm, sizeof nm, "tosrun-cpu%02X", (int)i);
+    snprintf(nm, sizeof nm, "tos-cpu%02X", (int)i);
     pthread_setname_np(th, nm);
   }
   for (I64 i = 1; i < n; i++) {
@@ -1918,8 +1918,8 @@ void mp_start(I64 n) {
   hc_mp_cnt = mp_cnt = mp_cnt_initial = n;
 }
 
-#ifdef TOSRUN_RT                   /* a program that uses them (host/link.c, wants_cpus()) */
-int rt_cpus;                       /* tosrun -o --cpus N */
+#ifdef TOS_RT                      /* a program that uses them (host/link.c, wants_cpus()) */
+int rt_cpus;                       /* tos -o --cpus N */
 RT_INIT(12, mp_start) { mp_start(rt_cpus ? rt_cpus : sysconf(_SC_NPROCESSORS_ONLN)); }
 #endif
 
@@ -1970,7 +1970,7 @@ void adam_task_create(void) {
   book_close();
   sys_focus_task = t;
   jiffies_update();
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   timer_start();
 #endif
 }
@@ -1981,17 +1981,17 @@ void adam_run(void (*fn)(void)) { stack_run(adam_task->rsp, fn); }
 __attribute__((noreturn)) void task_unhandled_exception(void) {
   prog_task_threw(running);
   if (running != Gs->seth_task) Exit();
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   if (running == adam_task && !Bt(&sys_run_level, RLf_ADAM_SERVER))
     no_start(running->except_ch == CH8("OutMem") ? "there is not enough memory" : "an exception");
 #endif
-  host_log("tosrun: unhandled exception in %s", (char *)running->task_name);
+  host_log("tos: unhandled exception in %s", (char *)running->task_name);
   if (CPU_NUM) {
     /* A Seth task: go back to waiting for jobs. */
     core_ap_seth_task();
   }
   if (Bt(&sys_run_level, RLf_ADAM_SERVER)) SrvTaskCont();       /* the catch in there was written over */
-  tosrun_exit(3);
+  tos_exit(3);
 }
 
 /* Core0StartMP: the other CPUs started at boot (mp_start). */

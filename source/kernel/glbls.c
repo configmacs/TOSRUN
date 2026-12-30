@@ -2,11 +2,11 @@
  * setup (SysGlblsInit and SysGrInit in Kernel/KMain.HC).
  *
  * HolyC code sees these through the extern declarations in KernelB.HH
- * and KernelC.HH, so their layouts are the TempleOS ones (source/gen/tosrun.h).
+ * and KernelC.HH, so their layouts are the TempleOS ones (source/gen/tos.h).
  * TempleOS classes are packed; the globals are aligned here because
  * several CPUs update fields like cnts.jiffies and kbd.scan_code with
  * locked instructions. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 #include <time.h>
@@ -24,7 +24,7 @@ U8 *rev_bits_table,   /* table with U8 bits reversed */
     *set_bits_table;  /* table with count of set bits in a U8 */
 CDate local_time_offset;
 F64 sys_os_version = 5.030;
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 F64 *pow10_I64 = pow10_tab;
 #else
 F64 *pow10_I64;
@@ -59,7 +59,7 @@ CDate Now(void);
 
 /* ------------------------------------------------------------ setup
  *
- * A program that tosrun -o makes does only what is for things that it has
+ * A program that tos -o makes does only what is for things that it has
  * (RT_INIT, rt/rt.h). */
 
 RT_INIT_HC(10, sys_cache_line_width) {
@@ -96,7 +96,7 @@ RT_INIT(10, cnts) {
   cnts.HPET_initial = HPET_start;
 }
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 void rt_tsc(void) {
   if (cnts.time_stamp_calibrated) return;
   TimeCal();
@@ -142,7 +142,7 @@ static void raw_init(void) {
   *(U32 *)&text.border_chars[10] = 0x0D0C0B0A;
   LBts(&sys_run_level, RLf_VGA);
 }
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_INIT(40, rt_gfx) { raw_init(); }
 RT_INIT_CON(40, sys_font_std) { text.font = sys_font_std; }
 #else

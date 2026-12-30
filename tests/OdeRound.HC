@@ -1,7 +1,7 @@
 //test: a list of ODEs that goes round and round, and an ODE that gets nowhere: the window manager goes on
-//expect: tosrun: Round: its CTask was written over: some of what it leads to is lost
+//expect: tos: Round: its CTask was written over: some of what it leads to is lost
 //expect: frames go on: yes
-//expect: tosrun: Slow: its ODEs don't come to an end: they stand still
+//expect: tos: Slow: its ODEs don't come to an end: they stand still
 //expect: Exception in WinMgr: Update Task ODEs
 //expect: frames go on: yes
 //expect: the other one's ODE goes on: yes

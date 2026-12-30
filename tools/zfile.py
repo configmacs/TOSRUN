@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""tosrunz.py - read TempleOS .Z files (TempleOS LZW, Kernel/Compress.HC).
+"""zfile.py - read TempleOS .Z files (TempleOS LZW, Kernel/Compress.HC).
 
 A .Z file starts with CArcCompress {I64 compressed_size, expanded_size;
 U8 compression_type} and the LZW bit stream follows.  Files named .Z can
 also be plain; read_file() returns the text either way.
 
-Usage as a program: tosrunz.py FILE.Z > FILE   (expand)"""
+Usage as a program: zfile.py FILE.Z > FILE   (expand)"""
 import struct
 import sys
 

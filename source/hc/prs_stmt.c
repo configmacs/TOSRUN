@@ -18,7 +18,7 @@ U8 *prs_str_const(const U8 *s, I64 len) {
 
 /* A JIT global or static variable's storage.  TempleOS MAllocs it, so
  * with sys_heap_init_flag it holds sys_heap_init_val, and with
- * sys_var_init_flag it is filled with sys_var_init_val; TOSRUN starts it
+ * sys_var_init_flag it is filled with sys_var_init_val; TOS starts it
  * at zero otherwise, as TempleOS does that of a module.  With data_heap it
  * can have more than 2 GB. */
 static U8 *var_data_new(CCmpCtrl *cc, I64 size, Bool data_heap) {
@@ -66,7 +66,7 @@ U8 *prs_code_finish(Prs *p, I64 *_size) { return code_link(p->code, CODE_TASK, _
 
 /* Trace(ON): what the compiler has made. */
 void prs_trace(CCmpCtrl *cc, U8 *code, I64 size) {
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   if (Bt(&cc->opts, OPTf_TRACE)) Un(code, size, 64);
 #endif
 }
@@ -340,7 +340,7 @@ static void dft_note(CCmpCtrl *cc, CMemberLst *m) {
   if (v->addr)
     obj_dft_add(m, v->base, v->addr, v->cls);
   else
-    host_log("tosrun: %s,%ld: a default argument that tosrun -o can't keep", (char *)cc->lex_include_stk->full_name,
+    host_log("tos: %s,%ld: a default argument that tos -o can't keep", (char *)cc->lex_include_stk->full_name,
              (long)cc->lex_include_stk->line_num);
 }
 
@@ -948,7 +948,7 @@ static void prs_fun(Prs *outer, CHashClass *ret, U8 *name, I64 fsp_flags) {
   CLexFile *fun_file = cc->lex_include_stk;
   I64 min_line = fun_file->line_num;     /* PrsFun: from the parameters on */
   cc->flags &= ~CCF_NO_REG_OPT;
-  adam_patch_decl(cc, name);       /* adam_patch.c: hardware functions TOSRUN replaces */
+  adam_patch_decl(cc, name);       /* adam_patch.c: hardware functions TOS replaces */
   CHashFun *f = prs_fun_join(outer, ret, name, fsp_flags);
   prs_init_prs(&fp, cc, f);
   fp.fun_file = fun_file;
@@ -970,7 +970,7 @@ static void import_check(CCmpCtrl *cc) {
 }
 /* Is an extern an import?  So a module includes the kernel's headers. */
 static Bool to_import(CCmpCtrl *cc) { return Bt(&cc->opts, OPTf_EXTERNS_TO_IMPORTS); }
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 #define module_import(f, name) 0
 #endif
 
@@ -1037,7 +1037,7 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
     I64 j = size_mul(fun_ptr ? 8 : tmpc->size, cnt);
     CHashGlblVar *g = (CHashGlblVar *)CAlloc(sizeof(CHashGlblVar), CODE_TASK), *own = NULL;
     Bool has_alias = FALSE;
-    const Bool data_heap = !obj_on && Bt(&cc->opts, OPTf_GLBLS_ON_DATA_HEAP);      /* (tosrun -o places them itself) */
+    const Bool data_heap = !obj_on && Bt(&cc->opts, OPTf_GLBLS_ON_DATA_HEAP);      /* (tos -o places them itself) */
     switch (MODE0(mode)) {
       case PRS0__EXTERN:
         g->data_addr = (U8 *)val;
@@ -1055,7 +1055,7 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
         g->type = HTT_GLBL_VAR | HTF_UNRESOLVED;
         break;
       default:
-#ifdef TOSRUN_RT                   /* RegExe(): the program's own variable, which was in the registry when it was made */
+#ifdef TOS_RT                   /* RegExe(): the program's own variable, which was in the registry when it was made */
         own = (CHashGlblVar *)HashSingleTableFind(st, cc->htc.glbl_hash_table, HTT_GLBL_VAR, 1);
         if (own && (mem_addr((U64)own) || fwdc(own->var_class) != fwdc(tmpc) || (!undef && own->size != j))) own = NULL;
 #endif
@@ -1379,7 +1379,7 @@ static void prs_switch(Prs *p, I64 try_cnt) {
   sw->nobound = nobound;
 }
 
-#ifdef TOSRUN_RT                   /* in TOSRUN, hc_init() does it */
+#ifdef TOS_RT                   /* in TOS, hc_init() does it */
 RT_INIT(41, prs_stmt) { rt_untry_thunk = native_thunk_raw((void *)SysUntry, 0, "", 'v', 0); }
 #endif
 

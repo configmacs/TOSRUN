@@ -1,4 +1,4 @@
-//test: what is too big, too much or declared wrongly is an error for the compiler, not the end of TOSRUN
+//test: what is too big, too much or declared wrongly is an error for the compiler, not the end of TOS
 //rc: 0
 //expect: frame 100 KB: 3
 //expect: frame 3 MB: 3

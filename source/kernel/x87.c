@@ -13,7 +13,7 @@
  * stack is empty again when it returns.  FSUBRP ST1,ST0 is written as its
  * bytes, DE E1: GNU as reverses the AT&T names of FSUBP and FSUBRP.
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 
 #define FN(name) ".globl " #name "\n.type " #name ",@function\n" #name ":\n"

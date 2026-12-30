@@ -1,6 +1,6 @@
 /* compress.c --- TempleOS LZW compression of .Z files (Kernel/Compress.HC).
  * Needed to read files from real TempleOS disks and ISOs. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../host/host.h"
 #include <errno.h>

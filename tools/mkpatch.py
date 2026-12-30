@@ -3,17 +3,17 @@
 
     mkpatch.py NAME DRIVE FILE ...
 
-DRIVE is a folder with TempleOS as it came (tosrun --install DIR --no-patch).
+DRIVE is a folder with TempleOS as it came (tos --install DIR --no-patch).
 For each FILE (Demo/Graphics/FontEd.HC), the first call copies the file,
 expanded, to patches/NAME/FILE, to edit there, and adds its "original:"
-line to patches/NAME/patch.txt, which tells TOSRUN that the drive's file is
+line to patches/NAME/patch.txt, which tells TOS that the drive's file is
 the one the patch was made for.  Later calls show what the patch changes."""
 import difflib
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tosrunz import read_file   # noqa: E402
+from zfile import read_file   # noqa: E402
 
 
 def fnv(b):

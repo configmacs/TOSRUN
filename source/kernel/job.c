@@ -3,11 +3,11 @@
  *
  * A task's srv_ctrl holds jobs waiting for it (text to compile, messages,
  * calls) and jobs it finished for others.  Messages are jobs too. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../host/host.h"
 #include "../hc/hc.h"
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_WEAK(ExePutS);                  /* a program without jobs of text has no compiler */
 RT_WEAK(RawPutChar);
 #define HAS_RAW (RawPutChar != NULL)
@@ -405,7 +405,7 @@ I64 Adam_hc(U8 *fmt, I64 argc, I64 *argv) {
 }
 
 static void adam_print(U8 *st) {
-#ifdef TOSRUN_RT                   /* Adam has no window */
+#ifdef TOS_RT                   /* Adam has no window */
   out_text(&out_err, st, (I64)strlen((char *)st));
 #else
   if (Fs == adam_task)
@@ -567,7 +567,7 @@ I64 ScanMsg(I64 *_arg1, I64 *_arg2, I64 mask, CTask *task) {
     tmpc = tmpc1->next;
     if (tmpc == tmpc1) {
       UNLOCK(&task->srv_ctrl);
-#ifdef TOSRUN_RT                   /* ~1: FlushMsgs() */
+#ifdef TOS_RT                   /* ~1: FlushMsgs() */
       if (Bt(&mask, MSG_KEY_DOWN) && mask != ~1LL && task == Fs && rt_key_wanted && rt_key_wanted()) continue;
 #endif
       break;
@@ -608,7 +608,7 @@ I64 GetMsg(I64 *_arg1, I64 *_arg2, I64 mask, CTask *task) {
   LBtr(&task->task_flags, TASKf_IDLE);
   while (!(res = ScanMsg(_arg1, _arg2, mask, task))) {
     LBts(&task->task_flags, TASKf_IDLE);
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
     if (!(mask & ~(1LL << MSG_KEY_DOWN | 1LL << MSG_KEY_UP)) && rt_key_end && rt_key_end()) throw_(CH8("EOF"));
 #endif
     /* TempleOS looks again and again, and a game that waits for a key keeps
@@ -648,19 +648,19 @@ void KbdMsHndlr(Bool poll_kbd, Bool poll_ms);
 I64 KbdMsgsQue(void);
 Bool IsDbgMode(void), IsSingleUser(void);
 Bool IsRaw(void);
-extern int tosrun_raw_echo;
+extern int tos_raw_echo;
 
 static void raw_cursor_put(I64 ch) {     /* not copied to stdout */
-  int save = tosrun_raw_echo;
-  tosrun_raw_echo = 0;
+  int save = tos_raw_echo;
+  tos_raw_echo = 0;
   RawPutChar(ch);
-  tosrun_raw_echo = save;
+  tos_raw_echo = save;
 }
 
 I64 GetKey(I64 *_scan_code, Bool echo, Bool raw_cursor) {
   I64 ch, sc;
   Bool cursor_on = FALSE;
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
   F64 since = 0;
 #endif
   while (!ScanKey(&ch, &sc, FALSE)) {
@@ -675,7 +675,7 @@ I64 GetKey(I64 *_scan_code, Bool echo, Bool raw_cursor) {
       }
     }
     LBts(&Fs->task_flags, TASKf_IDLE);
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
     if (IsDbgMode() && IsSingleUser()) {
       /* The debugger runs with the other tasks stopped, the window
        * manager too: read the keyboard here.  (After a DbgMode(ON) alone
@@ -692,7 +692,7 @@ I64 GetKey(I64 *_scan_code, Bool echo, Bool raw_cursor) {
     } else
 #endif
     {
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
       if (rt_key_end && rt_key_end()) throw_(CH8("EOF"));
 #endif
       LBts(&Fs->task_flags, TASKf_AWAITING_MSG);

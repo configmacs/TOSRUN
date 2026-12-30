@@ -5,7 +5,7 @@
  * client that asks (under Wayland, Xwayland does, as long as one of its
  * windows has the focus).  libxcb is loaded when it is needed; without it
  * or an X server, front.c does without. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <dlfcn.h>
 #include <pthread.h>

@@ -3,8 +3,8 @@
  * A program can write to all of TempleOS's memory: to the CTask structures
  * that the scheduler goes by, to the symbols of its terminal, to the text
  * in it.  When one does, TempleOS stops, sooner or later.  Here the few
- * members of a CTask that TOSRUN can't go on without are in a book as well,
- * in memory of TOSRUN's own.  When the scheduler comes to a task that is not
+ * members of a CTask that TOS can't go on without are in a book as well,
+ * in memory of TOS's own.  When the scheduler comes to a task that is not
  * as it should be, or something faults, tasks_mend() compares: it puts
  * back what is in the book, and ends the program whose task it is.  And a
  * task that faults, or that <CTRL-ALT-c> interrupts, has its symbols and
@@ -14,7 +14,7 @@
  * Some of this runs in a signal handler: it takes no memory, and prints
  * nothing; mend_say() does that later.
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 #include "../host/host.h"
@@ -291,16 +291,16 @@ void task_mend(CTask *t, Bool in_c) {
   }
   if ((t == Fs || t->gs == Gs) && !links_mend(t)) {            /* else that CPU may be at them now */
     if (!t->cur_dir) t->cur_dir = StrNew((U8 *)"/", adam_task);
-    host_log("tosrun: %s: its CTask was written over: some of what it leads to is lost", t->task_name);
+    host_log("tos: %s: its CTask was written over: some of what it leads to is lost", t->task_name);
   }
   /* Its command line, and the debugger's, looks for jobs before it reads a key. */
   lock_lost(&t->task_flags, TASKf_TASK_LOCK);
   task_lock(&t->srv_ctrl.flags, JOBCf_LOCKED);
   const Bool jobs = task_lists_mend(t);
   spin_unlock_bit(&t->srv_ctrl.flags, JOBCf_LOCKED);
-  if (!jobs) host_log("tosrun: %s: its jobs were written over: some are lost", t->task_name);
-  if (!syms) host_log("tosrun: %s: its symbols were written over: some are lost", t->task_name);
-  if (!text) host_log("tosrun: %s: its text was written over: some is lost", t->task_name);
+  if (!jobs) host_log("tos: %s: its jobs were written over: some are lost", t->task_name);
+  if (!syms) host_log("tos: %s: its symbols were written over: some are lost", t->task_name);
+  if (!text) host_log("tos: %s: its text was written over: some is lost", t->task_name);
 }
 
 /* Is the running task in a call of that function? */
@@ -335,15 +335,15 @@ void winmgr_stuck(I64 secs) {
       d->cur_entry = (CDocEntry *)&d->head;
       d->cur_col = 0;
     }
-    host_log("tosrun: %s: its text was written over: all of it is lost", t->task_name);
+    host_log("tos: %s: its text was written over: all of it is lost", t->task_name);
   } else if (odes && !in_call_of("ODECallDerivative"))         /* that has a time limit, but in a broken list */
-    host_log("tosrun: %s: its ODEs don't come to an end: they stand still", t->task_name);
+    host_log("tos: %s: its ODEs don't come to an end: they stand still", t->task_name);
   else if (secs < 10 || !prog_unattended())
     return;                        /* its program draws: <CTRL-ALT-c> ends that */
   else if (odes)
-    host_log("tosrun: %s: what its ODEs call doesn't come to an end: they stand still", t->task_name);
+    host_log("tos: %s: what its ODEs call doesn't come to an end: they stand still", t->task_name);
   else {
-    host_log("tosrun: %s: what draws in its window doesn't come to an end: it has gone", t->task_name);
+    host_log("tos: %s: what draws in its window doesn't come to an end: it has gone", t->task_name);
     ctrls_threw();
     t->draw_it = NULL;
   }
@@ -392,7 +392,7 @@ static void put_back(Entry *e) {
     e->stk->stk_size = e->stk_size;
     if (!in_mem((U64)e->stk->next_stk, sizeof(CTaskStk))) e->stk->next_stk = NULL;
   }
-  if (tosrun_cpu_task[e->gs->num] != t && t != task_running()) t->rsp = e->rsp;
+  if (tos_cpu_task[e->gs->num] != t && t != task_running()) t->rsp = e->rsp;
   if (!heap_ok(t->code_heap)) t->code_heap = e->code_heap;
   if (!heap_ok(t->data_heap)) t->data_heap = e->data_heap;
   if (!is_table(t->hash_table)) t->hash_table = e->hash_table;
@@ -427,7 +427,7 @@ void prompt_read(CTask *t) {
   book_close();
 }
 
-/* What the rest of TOSRUN goes by.  A program's task ends. */
+/* What the rest of TOS goes by.  A program's task ends. */
 static void rest_right(Entry *e) {
   static U8 root[2] = "/";
   CTask *t = e->task;
@@ -516,7 +516,7 @@ void mend_say(void) {
   for (Entry *e = oldest; e; e = e->newer) {
     if (!e->hurt) continue;
     e->hurt = FALSE;
-    host_log("tosrun: %s: its CTask was written over: %s", e->name, e->sys ? "it is as it was before" : "it ends");
+    host_log("tos: %s: its CTask was written over: %s", e->name, e->sys ? "it is as it was before" : "it ends");
   }
   book_close();
 }
@@ -527,7 +527,7 @@ void task_drop(CTask *t) {
   Entry *e = *place(t);
   if (!e || e->sys) return;
   CTask *next = e->next ? e->next->task : NULL, *last = e->next ? e->last->task : NULL;
-  host_log("tosrun: %s: it can't be ended as it should be", e->name);
+  host_log("tos: %s: it can't be ended as it should be", e->name);
   prog_task_end(t);
   book_open();
   spin_lock_bit(&sibling_lock, 0);

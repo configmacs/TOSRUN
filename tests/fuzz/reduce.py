@@ -118,4 +118,4 @@ def reduce(src,fn,limit=25):
     if not hits: break
     L=combine(L,hits,mk2,fn)
   res,_=both(['\n'.join(L)+'\n'],fn,1,rename=True)
-  return '\n'.join('    '+l for l in L[:70])+'\n    TOSRUN:  %s\n    orig: %s   (%.0f s)'%(' '.join((res[0][0] or '-').split()),' '.join((res[0][1] or '-').split()),time.time()-t0)
+  return '\n'.join('    '+l for l in L[:70])+'\n    TOS:  %s\n    orig: %s   (%.0f s)'%(' '.join((res[0][0] or '-').split()),' '.join((res[0][1] or '-').split()),time.time()-t0)

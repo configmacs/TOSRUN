@@ -1,8 +1,8 @@
-/* kernel.h --- declarations shared inside the TOSRUN kernel. */
-#ifndef TOSRUN_KERNEL_H
-#define TOSRUN_KERNEL_H
-#include "../tosrun.h"
-#ifdef TOSRUN_RT
+/* kernel.h --- declarations shared inside the TOS kernel. */
+#ifndef TOS_KERNEL_H
+#define TOS_KERNEL_H
+#include "../tos.h"
+#ifdef TOS_RT
 #include "../rt/rt.h"
 #else
 #define RT_NEED(sym) ((void)0)
@@ -38,11 +38,11 @@ static inline void *grown(void *v, I64 n, I64 *_cap, I64 first, I64 size) {
 void irq_poll(void);
 Bool irq_cli(long long *gregs);  /* the code there turns interrupts off.  TRUE: not yet, one comes first */
 extern __thread volatile I32 irq_missed;
-void tosrun_irq_ret(void);         /* arch.S */
-#ifdef TOSRUN_RT
+void tos_irq_ret(void);         /* arch.S */
+#ifdef TOS_RT
 RT_WEAK(irq_poll);
 RT_WEAK(irq_cli);
-RT_WEAK(tosrun_irq_ret);
+RT_WEAK(tos_irq_ret);
 #define IRQ_POLL() do { if (irq_poll) irq_poll(); } while (0)
 #define IRQ_CLI(g) (irq_cli && irq_cli(g))
 #else
@@ -57,7 +57,7 @@ extern __thread U8 kill_later;     /* sched.c */
 
 /* Is there HolyC code at a? */
 static inline Bool is_hc_code(U64 a) {
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
   extern U8 rt_hc[], rt_hc_end[];  /* the linker's */
   if (a - (U64)rt_hc < (U64)(rt_hc_end - rt_hc)) return TRUE;
 #endif
@@ -141,7 +141,7 @@ int prog_dump(char *d, int max);
 double cpu0_stuck(void);           /* how long CPU 0 has run the same task, in seconds (irq.c) */
 
 /* mend.c --- what programs write over, put right */
-#ifdef TOSRUN_RT                   /* a program is all by itself */
+#ifdef TOS_RT                      /* a program is all by itself */
 #define book_open() ((void)0)
 #define book_close() ((void)0)
 #define book_new(t, sys) TRUE
@@ -187,7 +187,7 @@ void tree_mend(void);
 void lock_lost(void *bits, I64 bit);
 void task_drop(CTask *t);
 extern U8 sibling_lock;
-extern CTask *volatile tosrun_cpu_task[MP_PROCESSORS_NUM];
+extern CTask *volatile tos_cpu_task[MP_PROCESSORS_NUM];
 Bool sym_mem(const void *p, U64 n);
 Bool sym_name_ok(const U8 *s);
 #define SYM_CHAIN_MAX 20000        /* more symbols with one hash value: they go round and round */
@@ -331,7 +331,7 @@ Bool IsSingleUser(void);
 Bool modes_mine(void);
 void modes_end(CTask *task);
 void Reboot(void);
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 #define reboot(progs) Reboot()
 #else
 void reboot(Bool progs);
@@ -353,7 +353,7 @@ CHashDefineStr *DefineLstLoad(const U8 *dname, const U8 *lst);
 U8 *StrPrintFunSeg(U8 *buf, void *addr, I64 field_len, I64 flags);
 F64 Pow10I64(I64 i);
 
-/* fix.c --- patches to F64 arithmetic (tosrun_fix[]) */
+/* fix.c --- patches to F64 arithmetic (tos_fix[]) */
 #define DEC_DIGITS 800
 typedef struct DecNum { I64 n, e; char d[DEC_DIGITS]; } DecNum;   /* start with n=e=0 */
 void dec_digit(DecNum *d, I64 ch, Bool frac);
@@ -373,7 +373,7 @@ U8 *FileNameAbs(const U8 *filename, I64 fuf_flags);
 U8 *ExtDft(const U8 *filename, const U8 *extension);
 U8 *ExtChg(const U8 *filename, const U8 *extension);
 Bool FileFind(const U8 *filename, CDirEntry *de, I64 fuf_flags);
-U8 *host_path(const U8 *tosrun_abs_name);  /* TempleOS absolute name -> host path, or NULL */
+U8 *host_path(const U8 *tos_abs_name);  /* TempleOS absolute name -> host path, or NULL */
 U8 *DirCur(CTask *task, CTask *mem_task);
 CDrv *Let2Drv(I64 drv_let, Bool except);
 U8 Drv2Let(CDrv *dv);
@@ -445,8 +445,8 @@ I64 rs_files_del(CDrv *dv, const U8 *cur_dir, const U8 *mask, I64 fuf_flags, Boo
 void rs_file_room(CDrv *dv, const U8 *cur_dir, CDirEntry *de);
 I64 rs_file_write(CDrv *dv, const U8 *cur_dir, const U8 *name, const U8 *buf, I64 size, I64 cdt, I64 attr);
 Bool rs_mkdir(CDrv *dv, const U8 *cur_dir, const U8 *name, I64 entry_cnt);
-void TosrunDocPutS(CDoc *doc, U8 *st);
-void TosrunDocInsDoc(CDoc *doc, CDoc *doc2);
+void TosDocPutS(CDoc *doc, U8 *st);
+void TosDocInsDoc(CDoc *doc, CDoc *doc2);
 void doc_out_unwound(void *rbp);
 void doc_out_task_gone(CTask *task);
 Bool hw_faulting(CTask *task);              /* kdbg.c: tasks in the debugger */
@@ -531,7 +531,7 @@ Bool mem_of_system(U64 a);
 void doc_locks_end(CTask *task);
 void doc_locks_unwound(void *rbp);
 void dirs_unwound(void *rbp);                /* file.c */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_WEAK(dirs_unwound);
 #define DIRS_UNWOUND(rbp) do { if (dirs_unwound) dirs_unwound(rbp); } while (0)
 #else

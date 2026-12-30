@@ -1,4 +1,4 @@
-//test: running out of stack faults in the task (TempleOS runs on over its heap); TOSRUN goes on
+//test: running out of stack faults in the task (TempleOS runs on over its heap); TOS goes on
 //type: {WAIT:2500}G;{ENTER}
 //expect: Fault:0x0E
 //expect: Exit Dbg

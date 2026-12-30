@@ -1,4 +1,4 @@
-;;; tosrun-screen.el --- The TempleOS screen of TOSRUN in an Emacs buffer  -*- lexical-binding: t; -*-
+;;; tos-run.el --- The TempleOS screen of TOS in an Emacs buffer  -*- lexical-binding: t; -*-
 
 ;; THIS WORK IS IN THE PUBLIC DOMAIN.
 ;;
@@ -27,11 +27,11 @@
 
 ;;; Commentary:
 
-;; TOSRUN runs TempleOS on Linux.  This package shows the screen of a TOSRUN in
+;; TOS runs TempleOS on Linux.  This package shows the screen of a TOS in
 ;; an Emacs buffer, and sends the keyboard and the mouse back to it.
 ;;
-;;   M-x tosrun-screen            start TempleOS in a buffer
-;;   M-x tosrun-screen-attach     show one that runs already (tosrun --list)
+;;   M-x tos-run            start TempleOS in a buffer
+;;   M-x tos-run-attach     show one that runs already (tos --list)
 ;;
 ;; Who gets the keys?  There are three states; the mode line shows the
 ;; one that a screen is in, and a click there changes it.
@@ -44,7 +44,7 @@
 ;;   that Emacs has a use for work as everywhere: C-x, C-h, M-x, window
 ;;   commands, leader keys.  TempleOS gets those that nothing is bound
 ;;   to, or only a command for editing text (see
-;;   `tosrun-screen-passthrough-commands').
+;;   `tos-run-passthrough-commands').
 ;;
 ;; Emacs keys, with C-c C-e.  All key bindings work as in other buffers,
 ;;   those of modal editing packages as well.  Evil, God mode, Xah Fly
@@ -59,50 +59,50 @@
 ;;
 ;; Also: C-c C-q sends the next key to TempleOS, whatever it is; C-c C-c
 ;; sends C-c; C-c C-w is TempleOS's Windows key, for its menu; C-c C-v
-;; shows more or less of TempleOS's canvas (see `tosrun-screen-view').
-;; To keep a plain key for Emacs, bind it in `tosrun-screen-mode-map', or
-;; name it in `tosrun-screen-emacs-keys' if it is bound already.
+;; shows more or less of TempleOS's canvas (see `tos-run-view').
+;; To keep a plain key for Emacs, bind it in `tos-run-mode-map', or
+;; name it in `tos-run-emacs-keys' if it is bound already.
 ;;
 ;; Emacs is not told when a key comes up.  On X (and in an Emacs for X
-;; under Wayland) TOSRUN asks the X server.  Elsewhere a key is down for a
+;; under Wayland) TOS asks the X server.  Elsewhere a key is down for a
 ;; moment, and then as long as it repeats.
 ;;
-;; The protocol is described in source/host/front.c of TOSRUN.
+;; The protocol is described in source/host/front.c of TOS.
 
 ;;; Code:
 
 (require 'seq)
 (require 'subr-x)
 
-(defgroup tosrun-screen nil
-  "The TempleOS screen of TOSRUN in an Emacs buffer."
+(defgroup tos-run nil
+  "The TempleOS screen of TOS in an Emacs buffer."
   :group 'applications
-  :prefix "tosrun-screen-")
+  :prefix "tos-run-")
 
-(defcustom tosrun-screen-program nil
-  "The TOSRUN program.
-If nil, it is the one that TOSRUN's build.sh makes, in the folder above
-that of this file, or else the \"tosrun\" in the variable `exec-path'."
+(defcustom tos-run-program nil
+  "The TOS program.
+If nil, it is the one that TOS's build.sh makes, in the folder above
+that of this file, or else the \"tos\" in the variable `exec-path'."
   :type '(choice (const :tag "Find it" nil) file))
 
-(defcustom tosrun-screen-arguments nil
-  "More command-line arguments for a TOSRUN that `tosrun-screen' starts."
+(defcustom tos-run-arguments nil
+  "More command-line arguments for a TOS that `tos-run' starts."
   :type '(repeat string))
 
-(defcustom tosrun-screen-view nil
+(defcustom tos-run-view nil
   "The part of TempleOS's canvas that a screen shows.
 The canvas has no end; TempleOS's own screen is the 640x480 pixels
 from (0,0), and programs can draw beside it.  This is one of:
 nil           TempleOS's screen;
 `fit'         that, and as much around it as the window has room for;
 \(X Y W H)     the W by H pixels from (X,Y).
-\\[tosrun-screen-set-view] changes it for one screen."
+\\[tos-run-set-view] changes it for one screen."
   :type '(choice (const :tag "TempleOS's screen" nil)
                  (const :tag "As much as the window has room for" fit)
                  (list :tag "Pixels" (integer :tag "X") (integer :tag "Y")
                        (integer :tag "Width") (integer :tag "Height"))))
 
-(defcustom tosrun-screen-scale 'fit
+(defcustom tos-run-scale 'fit
   "Size of the picture.
 `fit' is as large as the window allows, `fit-integer' the largest whole
 multiple of its pixels that fits, and a number is that many times its size."
@@ -110,7 +110,7 @@ multiple of its pixels that fits, and a number is that many times its size."
                  (const :tag "Whole multiple that fits" fit-integer)
                  number))
 
-(defcustom tosrun-screen-passthrough-commands
+(defcustom tos-run-passthrough-commands
   '(self-insert-command newline electric-newline-and-maybe-indent
     delete-backward-char backward-delete-char-untabify delete-forward-char
     delete-char kill-line open-line transpose-chars quoted-insert
@@ -131,18 +131,18 @@ multiple of its pixels that fits, and a number is that many times its size."
 They edit text, or move in it, which is of no use in a screen."
   :type '(repeat function))
 
-(defcustom tosrun-screen-emacs-keys nil
+(defcustom tos-run-emacs-keys nil
   "Keys that Emacs keeps in the state where TempleOS gets plain keys.
 For example (\"<f12>\")."
   :type '(repeat key))
 
-(defcustom tosrun-screen-passthrough-keys nil
+(defcustom tos-run-passthrough-keys nil
   "Keys that TempleOS gets although Emacs has a use for them.
 That is so in the state where TempleOS gets plain keys.  Each is written as
 for `kbd', in a list of strings."
   :type '(repeat key))
 
-(defcustom tosrun-screen-hide-pointer t
+(defcustom tos-run-hide-pointer t
   "If non-nil hide the mouse pointer over the screen.
 TempleOS draws a pointer of its own.  This needs Emacs 29 or later
 on X; it works by making the busy (hourglass) pointer invisible
@@ -151,111 +151,111 @@ while a screen buffer exists, so the busy pointer is not shown then."
 
 ;;;; State, all buffer-local in the screen buffer
 
-(defvar-local tosrun-screen--server nil "The process listening on the socket.")
-(defvar-local tosrun-screen--connection nil "The connection from TOSRUN.")
-(defvar-local tosrun-screen--process nil "The TOSRUN process.")
-(defvar-local tosrun-screen--attached nil
-  "Non-nil if TOSRUN runs on without this screen.")
-(defvar-local tosrun-screen--socket nil "The socket file.")
-(defvar-local tosrun-screen--pending "" "Bytes from TOSRUN not used yet.")
-(defvar-local tosrun-screen--frame nil "The PNG data of the last frame.")
-(defvar-local tosrun-screen--size '(640 . 480)
+(defvar-local tos-run--server nil "The process listening on the socket.")
+(defvar-local tos-run--connection nil "The connection from TOS.")
+(defvar-local tos-run--process nil "The TOS process.")
+(defvar-local tos-run--attached nil
+  "Non-nil if TOS runs on without this screen.")
+(defvar-local tos-run--socket nil "The socket file.")
+(defvar-local tos-run--pending "" "Bytes from TOS not used yet.")
+(defvar-local tos-run--frame nil "The PNG data of the last frame.")
+(defvar-local tos-run--size '(640 . 480)
   "The (WIDTH . HEIGHT) of the last frame.")
-(defvar-local tosrun-screen--image nil "The image shown.")
-(defvar-local tosrun-screen--scale 1.0 "The scale of the image shown.")
-(defvar-local tosrun-screen--margin '(0 . 0)
+(defvar-local tos-run--image nil "The image shown.")
+(defvar-local tos-run--scale 1.0 "The scale of the image shown.")
+(defvar-local tos-run--margin '(0 . 0)
   "The (X . Y) margin in pixels that centers the image shown.")
-(defvar-local tosrun-screen--layout nil
+(defvar-local tos-run--layout nil
   "The (WIDTH . HEIGHT) of the window the image was laid out for.")
-(defvar-local tosrun-screen--buttons 0 "Mouse buttons held, as TOSRUN bits.")
-(defvar-local tosrun-screen--mouse-at '(0 . 0) "Where the mouse was last.")
-(defvar-local tosrun-screen--keys 'temple
+(defvar-local tos-run--buttons 0 "Mouse buttons held, as TOS bits.")
+(defvar-local tos-run--mouse-at '(0 . 0) "Where the mouse was last.")
+(defvar-local tos-run--keys 'temple
   "Who gets the keys: `temple', `emacs' or `all'.")
-(defvar-local tosrun-screen--commanding 'unknown
+(defvar-local tos-run--commanding 'unknown
   "Whether plain keys were a modal package's before the current command.")
-(defvar-local tosrun-screen--keyboard (list nil)
-  "What TOSRUN was last told of the keyboard: (HERE . DISPLAY).")
+(defvar-local tos-run--keyboard (list nil)
+  "What TOS was last told of the keyboard: (HERE . DISPLAY).")
 
-(defun tosrun-screen--live-p ()
-  "Return non-nil if TOSRUN shows its screen in the current buffer."
-  (process-live-p tosrun-screen--connection))
+(defun tos-run--live-p ()
+  "Return non-nil if TOS shows its screen in the current buffer."
+  (process-live-p tos-run--connection))
 
-(defun tosrun-screen--buffers ()
+(defun tos-run--buffers ()
   "Return the live screen buffers."
   (seq-filter (lambda (buffer)
-                (eq (buffer-local-value 'major-mode buffer) 'tosrun-screen-mode))
+                (eq (buffer-local-value 'major-mode buffer) 'tos-run-mode))
               (buffer-list)))
 
-(defun tosrun-screen--send (format &rest args)
-  "Send TOSRUN a line, FORMAT with ARGS."
-  (when (tosrun-screen--live-p)
-    (process-send-string tosrun-screen--connection
+(defun tos-run--send (format &rest args)
+  "Send TOS a line, FORMAT with ARGS."
+  (when (tos-run--live-p)
+    (process-send-string tos-run--connection
                          (concat (apply #'format format args) "\n"))))
 
 ;;;; Frames
 
-(defun tosrun-screen--window ()
+(defun tos-run--window ()
   "Return a window showing the current buffer, or nil."
   (get-buffer-window (current-buffer) t))
 
-(defun tosrun-screen--window-size ()
+(defun tos-run--window-size ()
   "Return the (WIDTH . HEIGHT) in pixels the image may use in its window.
 Emacs clips whatever reaches into the last character width of a
 line (fringe or not), so that much is left out of the width."
-  (when-let* ((window (tosrun-screen--window)))
+  (when-let* ((window (tos-run--window)))
     (cons (- (window-body-width window t)
              (frame-char-width (window-frame window)))
           (- (window-body-height window t) 2))))
 
-(defun tosrun-screen--compute-scale (room)
+(defun tos-run--compute-scale (room)
   "Return the scale for a picture in ROOM, a (WIDTH . HEIGHT) or nil."
-  (cond ((numberp tosrun-screen-scale) (float tosrun-screen-scale))
-        ((not room) tosrun-screen--scale)
-        (t (let ((s (min (/ (float (car room)) (car tosrun-screen--size))
-                         (/ (float (cdr room)) (cdr tosrun-screen--size)))))
-             (if (eq tosrun-screen-scale 'fit-integer)
+  (cond ((numberp tos-run-scale) (float tos-run-scale))
+        ((not room) tos-run--scale)
+        (t (let ((s (min (/ (float (car room)) (car tos-run--size))
+                         (/ (float (cdr room)) (cdr tos-run--size)))))
+             (if (eq tos-run-scale 'fit-integer)
                  (float (max 1 (floor s)))
                (max 0.1 s))))))
 
-(defun tosrun-screen--compute-margin (room)
+(defun tos-run--compute-margin (room)
   "Return the (X . Y) margin that centers the image in ROOM."
   (if (not room)
-      tosrun-screen--margin
-    (cons (max 0 (/ (- (car room) (ceiling (* (car tosrun-screen--size)
-                                              tosrun-screen--scale)))
+      tos-run--margin
+    (cons (max 0 (/ (- (car room) (ceiling (* (car tos-run--size)
+                                              tos-run--scale)))
                     2))
-          (max 0 (/ (- (cdr room) (ceiling (* (cdr tosrun-screen--size)
-                                              tosrun-screen--scale)))
+          (max 0 (/ (- (cdr room) (ceiling (* (cdr tos-run--size)
+                                              tos-run--scale)))
                     2)))))
 
-(defun tosrun-screen--pointer-shape ()
+(defun tos-run--pointer-shape ()
   "Return the mouse pointer shape to use over the screen."
-  (if tosrun-screen-hide-pointer 'hourglass 'arrow))
+  (if tos-run-hide-pointer 'hourglass 'arrow))
 
-(defun tosrun-screen--png-size (png)
+(defun tos-run--png-size (png)
   "Return the (WIDTH . HEIGHT) that the header of PNG, a string, tells."
   (let ((number (lambda (at)
                   (seq-reduce (lambda (n byte) (+ (* n 256) byte))
                               (substring png at (+ at 4)) 0))))
     (cons (funcall number 16) (funcall number 20))))
 
-(defun tosrun-screen--show ()
+(defun tos-run--show ()
   "Show the last frame in the current buffer, centered in its window."
-  (let ((old tosrun-screen--image)
-        (room (tosrun-screen--window-size)))
-    (setq tosrun-screen--layout room)
-    (when tosrun-screen--frame
-      (setq tosrun-screen--size (tosrun-screen--png-size tosrun-screen--frame)
-            tosrun-screen--scale (tosrun-screen--compute-scale room)
-            tosrun-screen--margin (tosrun-screen--compute-margin room)
-            tosrun-screen--image (create-image tosrun-screen--frame 'png t
-                                            ;; Only a vertical margin: a
-                                            ;; side margin makes Emacs clip
-                                            ;; the right of the image.
-                                            :margin (cons 0 (cdr tosrun-screen--margin))
-                                            :scale tosrun-screen--scale
-                                            :transform-smoothing nil
-                                            :pointer (tosrun-screen--pointer-shape))))
+  (let ((old tos-run--image)
+        (room (tos-run--window-size)))
+    (setq tos-run--layout room)
+    (when tos-run--frame
+      (setq tos-run--size (tos-run--png-size tos-run--frame)
+            tos-run--scale (tos-run--compute-scale room)
+            tos-run--margin (tos-run--compute-margin room)
+            tos-run--image (create-image tos-run--frame 'png t
+                                         ;; Only a vertical margin: a
+                                         ;; side margin makes Emacs clip
+                                         ;; the right of the image.
+                                         :margin (cons 0 (cdr tos-run--margin))
+                                         :scale tos-run--scale
+                                         :transform-smoothing nil
+                                         :pointer (tos-run--pointer-shape))))
     ;; One character, the image; the left margin is a `line-prefix'
     ;; space (none when 0: even a zero-width one clips the image).
     (with-silent-modifications
@@ -264,22 +264,22 @@ line (fringe or not), so that much is left out of the width."
         (insert " "))
       (set-text-properties
        (point-min) (point-max)
-       `(,@(when tosrun-screen--image `(display ,tosrun-screen--image))
-         ,@(when-let* ((map (tosrun-screen--keymap))) `(keymap ,map))
-         ,@(when (> (car tosrun-screen--margin) 0)
-             `(line-prefix (space :width (,(car tosrun-screen--margin))))))))
+       `(,@(when tos-run--image `(display ,tos-run--image))
+         ,@(when-let* ((map (tos-run--keymap))) `(keymap ,map))
+         ,@(when (> (car tos-run--margin) 0)
+             `(line-prefix (space :width (,(car tos-run--margin))))))))
     (goto-char (point-min))
     (when cursor-type (setq cursor-type nil))     ; some modes set it now and then
-    (when (and old (not (eq old tosrun-screen--image)))
+    (when (and old (not (eq old tos-run--image)))
       (image-flush old))))
 
-(defun tosrun-screen--filter (process data)
-  "Take DATA from the TOSRUN connection PROCESS; show the newest frame."
-  (let ((buffer (process-get process 'tosrun-screen-buffer)))
+(defun tos-run--filter (process data)
+  "Take DATA from the TOS connection PROCESS; show the newest frame."
+  (let ((buffer (process-get process 'tos-run-buffer)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
-        (let ((bytes (if (string-empty-p tosrun-screen--pending) data
-                       (concat tosrun-screen--pending data)))
+        (let ((bytes (if (string-empty-p tos-run--pending) data
+                       (concat tos-run--pending data)))
               (frame nil)
               (start 0))
           (while (when-let* ((nl (string-search "\n" bytes start))
@@ -290,30 +290,30 @@ line (fringe or not), so that much is left out of the width."
                    (setq frame (cons (1+ nl) (+ nl 1 len))
                          start (+ nl 1 len))))
           (when frame
-            (setq tosrun-screen--frame (substring bytes (car frame) (cdr frame))))
-          (setq tosrun-screen--pending (substring bytes start))
-          (when frame (tosrun-screen--show)))))))
+            (setq tos-run--frame (substring bytes (car frame) (cdr frame))))
+          (setq tos-run--pending (substring bytes start))
+          (when frame (tos-run--show)))))))
 
-(defun tosrun-screen--resize (_frame)
+(defun tos-run--resize (_frame)
   "Fit and center the image again when a screen's window changes size."
-  (dolist (buffer (tosrun-screen--buffers))
+  (dolist (buffer (tos-run--buffers))
     (with-current-buffer buffer
-      (when-let* ((room (tosrun-screen--window-size)))
-        (unless (equal tosrun-screen--layout room)
-          (tosrun-screen--show)
-          (when (eq tosrun-screen-view 'fit) (tosrun-screen--send-view)))))))
+      (when-let* ((room (tos-run--window-size)))
+        (unless (equal tos-run--layout room)
+          (tos-run--show)
+          (when (eq tos-run-view 'fit) (tos-run--send-view)))))))
 
-(defun tosrun-screen--send-view ()
-  "Tell TOSRUN what to show: `tosrun-screen-view'."
-  (pcase tosrun-screen-view
-    ('nil (tosrun-screen--send "v 0 0 640 480"))
-    ('fit (when-let* ((room (tosrun-screen--window-size)))
-            (tosrun-screen--send "f %d %d" (car room) (cdr room))))
-    (`(,x ,y ,w ,h) (tosrun-screen--send "v %d %d %d %d" x y w h))))
+(defun tos-run--send-view ()
+  "Tell TOS what to show: `tos-run-view'."
+  (pcase tos-run-view
+    ('nil (tos-run--send "v 0 0 640 480"))
+    ('fit (when-let* ((room (tos-run--window-size)))
+            (tos-run--send "f %d %d" (car room) (cdr room))))
+    (`(,x ,y ,w ,h) (tos-run--send "v %d %d %d %d" x y w h))))
 
-(defun tosrun-screen-set-view (view)
+(defun tos-run-set-view (view)
   "Show another part of TempleOS's canvas in this screen.
-VIEW is as in the variable `tosrun-screen-view'.  Interactively, type it
+VIEW is as in the variable `tos-run-view'.  Interactively, type it
 as X,Y,W,H, or \"fit\", or nothing for TempleOS's screen."
   (interactive
    (list (let ((s (string-trim (read-string "View (X,Y,W,H, fit, or nothing for the screen): "))))
@@ -322,22 +322,22 @@ as X,Y,W,H, or \"fit\", or nothing for TempleOS's screen."
                  ((string-match-p "\\`-?[0-9]+\\(?:[, ]+-?[0-9]+\\)\\{3\\}\\'" s)
                   (mapcar #'string-to-number (split-string s "[, ]+")))
                  (t (user-error "Not a view: %s" s))))))
-  (setq-local tosrun-screen-view view)
-  (tosrun-screen--send-view))
+  (setq-local tos-run-view view)
+  (tos-run--send-view))
 
 ;;;; Keys
 
-(defconst tosrun-screen--function-keys
+(defconst tos-run--function-keys
   '(escape return tab backspace delete insert home end prior next
     up down left right print scroll-lock pause menu
     f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12
     kp-0 kp-1 kp-2 kp-3 kp-4 kp-5 kp-6 kp-7 kp-8 kp-9 kp-decimal
     kp-home kp-left kp-up kp-right kp-down kp-prior kp-next kp-end kp-begin
     kp-insert kp-delete kp-enter kp-add kp-subtract kp-multiply kp-divide)
-  "Function keys that TOSRUN knows, by the names it knows them by.")
+  "Function keys that TOS knows, by the names it knows them by.")
 
-(defun tosrun-screen--key-words (event)
-  "Return what TOSRUN calls the key of EVENT, \"NAME MODIFIERS\", or nil."
+(defun tos-run--key-words (event)
+  "Return what TOS calls the key of EVENT, \"NAME MODIFIERS\", or nil."
   (let* ((modifiers (event-modifiers event))
          (base (event-basic-type event))
          (name (pcase event
@@ -347,7 +347,7 @@ as X,Y,W,H, or \"fit\", or nothing for TempleOS's screen."
                  ('deletechar "delete")
                  (_ (cond ((eq base ?\s) "space")
                           ((and (integerp base) (< 32 base 127)) (string base))
-                          ((memq base tosrun-screen--function-keys)
+                          ((memq base tos-run--function-keys)
                            (symbol-name base)))))))
     (when name
       (concat name " "
@@ -358,36 +358,36 @@ as X,Y,W,H, or \"fit\", or nothing for TempleOS's screen."
                         (unless (seq-intersection modifiers '(control meta shift))
                           "-")))))))
 
-(defun tosrun-screen-input ()
+(defun tos-run-input ()
   "Send the event that ran this command to TempleOS."
   (interactive)
   ;; As it was typed, before Emacs made RET of <return>.
   (let* ((keys (this-single-command-raw-keys))
          (event (aref keys (1- (length keys)))))
     (if (consp event)
-        (tosrun-screen--mouse event)
-      (when-let* ((words (tosrun-screen--key-words event)))
-        (tosrun-screen--send "h %s" words)))))
+        (tos-run--mouse event)
+      (when-let* ((words (tos-run--key-words event)))
+        (tos-run--send "h %s" words)))))
 
-(defun tosrun-screen-send-literal (event)
+(defun tos-run-send-literal (event)
   "Send the next key EVENT to TempleOS, whatever Emacs binds it to."
   (interactive (list (let ((inhibit-quit t))
                        (prog1 (read-event "TempleOS key: ")
                          (setq quit-flag nil)))))
-  (when-let* ((words (tosrun-screen--key-words event)))
+  (when-let* ((words (tos-run--key-words event)))
     (if (string-match-p "\\`. " words)
-        (tosrun-screen--send "c %d %s" (aref words 0) (substring words 2))
-      (tosrun-screen--send "n %s" words))))
+        (tos-run--send "c %d %s" (aref words 0) (substring words 2))
+      (tos-run--send "n %s" words))))
 
-(defun tosrun-screen-send-control-c ()
+(defun tos-run-send-control-c ()
   "Send Control-C to TempleOS, which copies there."
   (interactive)
-  (tosrun-screen--send "c %d C" ?c))
+  (tos-run--send "c %d C" ?c))
 
-(defun tosrun-screen-menu ()
+(defun tos-run-menu ()
   "Press the Windows key in TempleOS, which opens its pull-down menu."
   (interactive)
-  (tosrun-screen--send "n super -"))
+  (tos-run--send "n super -"))
 
 ;;;; Whose key is it?
 ;;
@@ -397,31 +397,31 @@ as X,Y,W,H, or \"fit\", or nothing for TempleOS's screen."
 ;; Emacs may want is bound to a menu item with a filter, which gives way
 ;; when it does; Emacs then goes on to its other maps.
 
-(defvar tosrun-screen-mode-map)
+(defvar tos-run-mode-map)
 
-(defvar tosrun-screen--asking nil
+(defvar tos-run--asking nil
   "Non-nil while finding out what a key does without TempleOS.")
 
-(defun tosrun-screen--spare-p (key)
+(defun tos-run--spare-p (key)
   "Return non-nil if Emacs has no use for KEY, a vector, in a screen.
 Nothing is bound to it, or only a command for editing text."
-  (let* ((tosrun-screen--asking t)
+  (let* ((tos-run--asking t)
          (binding (key-binding key nil t)))
     (or (null binding) (numberp binding)
         (memq binding '(undefined ignore))
         (and (symbolp binding)
-             (memq binding tosrun-screen-passthrough-commands)
+             (memq binding tos-run-passthrough-commands)
              (not (memq 'meta (event-modifiers (aref key 0))))))))
 
-(defun tosrun-screen--temple-p (key)
+(defun tos-run--temple-p (key)
   "Return non-nil if TempleOS gets KEY in the state `temple'."
-  (cond ((let ((tosrun-screen--asking t))
-           (or (lookup-key tosrun-screen-mode-map key)
+  (cond ((let ((tos-run--asking t))
+           (or (lookup-key tos-run-mode-map key)
                (seq-some (lambda (k) (equal (key-parse k) key))
-                         tosrun-screen-emacs-keys)))
+                         tos-run-emacs-keys)))
          nil)
         ((seq-some (lambda (k) (equal (key-parse k) key))
-                   tosrun-screen-passthrough-keys))
+                   tos-run-passthrough-keys))
         ((or (memq (aref key 0) '(9 13 127))
              (null (seq-intersection (event-modifiers (aref key 0))
                                      '(control meta shift)))
@@ -429,23 +429,23 @@ Nothing is bound to it, or only a command for editing text."
          ;; A plain key.  C-i and C-m are the characters 9 and 13, which
          ;; in Emacs are TAB and RET, and no use here either.
          (or (not (characterp (aref key 0))) (<= 32 (aref key 0))
-             (tosrun-screen--spare-p key)))
-        (t (tosrun-screen--spare-p key))))
+             (tos-run--spare-p key)))
+        (t (tos-run--spare-p key))))
 
-(defun tosrun-screen--left-p (key)
+(defun tos-run--left-p (key)
   "Return non-nil if TempleOS gets KEY in the state `emacs'."
-  (and (not (tosrun-screen--commanding-p))
-       (tosrun-screen--spare-p key)))
+  (and (not (tos-run--commanding-p))
+       (tos-run--spare-p key)))
 
-(defun tosrun-screen--give-way (key predicate)
-  "Return a binding of KEY to `tosrun-screen-input' while PREDICATE holds for KEY."
-  `(menu-item "" tosrun-screen-input
+(defun tos-run--give-way (key predicate)
+  "Return a binding of KEY to `tos-run-input' while PREDICATE holds for KEY."
+  `(menu-item "" tos-run-input
               :filter ,(lambda (command)
-                         (and (not tosrun-screen--asking)
+                         (and (not tos-run--asking)
                               (funcall predicate key)
                               command))))
 
-(defun tosrun-screen--bind-keys (map bases binding)
+(defun tos-run--bind-keys (map bases binding)
   "Bind in MAP the keys of BASES, with all modifiers that TempleOS knows.
 BINDING is called with each key, a vector, and returns what to bind."
   (dolist (modifiers '(() (shift) (control) (meta) (control meta) (control shift)
@@ -460,88 +460,88 @@ BINDING is called with each key, a vector, and returns what to bind."
           (define-key map key (funcall binding key))))))
   map)
 
-(defun tosrun-screen--bind-mouse (map)
-  "Bind the mouse in MAP to `tosrun-screen-input'."
+(defun tos-run--bind-mouse (map)
+  "Bind the mouse in MAP to `tos-run-input'."
   (dolist (n '(1 2 3 8 9))
     (dolist (kind '("down-mouse-" "mouse-" "drag-mouse-" "double-down-mouse-"
                     "double-mouse-" "double-drag-mouse-" "triple-down-mouse-"
                     "triple-mouse-" "triple-drag-mouse-"))
       (define-key map (vector (intern (format "%s%d" kind n)))
-                  #'tosrun-screen-input)))
+                  #'tos-run-input)))
   (dolist (k '(mouse-movement wheel-up wheel-down mouse-4 mouse-5
                double-wheel-up double-wheel-down triple-wheel-up triple-wheel-down))
-    (define-key map (vector k) #'tosrun-screen-input))
+    (define-key map (vector k) #'tos-run-input))
   map)
 
-(defun tosrun-screen--bind-commands (map)
+(defun tos-run--bind-commands (map)
   "Bind the commands of this package in MAP."
-  (define-key map (kbd "C-c C-e") #'tosrun-screen-keys-emacs)
-  (define-key map (kbd "C-c C-j") #'tosrun-screen-keys-temple)
-  (define-key map (kbd "C-c C-k") #'tosrun-screen-keys-all)
-  (define-key map (kbd "C-c C-q") #'tosrun-screen-send-literal)
-  (define-key map (kbd "C-c C-c") #'tosrun-screen-send-control-c)
-  (define-key map (kbd "C-c C-w") #'tosrun-screen-menu)
-  (define-key map (kbd "C-c C-v") #'tosrun-screen-set-view)
+  (define-key map (kbd "C-c C-e") #'tos-run-keys-emacs)
+  (define-key map (kbd "C-c C-j") #'tos-run-keys-temple)
+  (define-key map (kbd "C-c C-k") #'tos-run-keys-all)
+  (define-key map (kbd "C-c C-q") #'tos-run-send-literal)
+  (define-key map (kbd "C-c C-c") #'tos-run-send-control-c)
+  (define-key map (kbd "C-c C-w") #'tos-run-menu)
+  (define-key map (kbd "C-c C-v") #'tos-run-set-view)
   map)
 
-(defvar tosrun-screen-mode-map
+(defvar tos-run-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map [remap self-insert-command]
-                `(menu-item "" tosrun-screen-input
+                `(menu-item "" tos-run-input
                             :filter ,(lambda (command)
-                                       (and (not (tosrun-screen--commanding-p))
+                                       (and (not (tos-run--commanding-p))
                                             command))))
     ;; Those that Emacs turns into others, such as <return> into RET, are
     ;; bound as what they become: a mode may bind only that.
-    (tosrun-screen--bind-keys
+    (tos-run--bind-keys
      map (append (number-sequence 32 126) '(9 13 127 deletechar)
                  (seq-remove (lambda (key)
                                (or (memq key '(return tab backspace delete))
                                    (string-prefix-p "kp-" (symbol-name key))))
-                             tosrun-screen--function-keys))
-     (lambda (key) (tosrun-screen--give-way key #'tosrun-screen--left-p)))
-    (tosrun-screen--bind-mouse map)
-    (tosrun-screen--bind-commands map))
-  "Keymap of `tosrun-screen-mode'.
+                             tos-run--function-keys))
+     (lambda (key) (tos-run--give-way key #'tos-run--left-p)))
+    (tos-run--bind-mouse map)
+    (tos-run--bind-commands map))
+  "Keymap of `tos-run-mode'.
 What you bind here, Emacs keeps, except in the state where TempleOS
 gets all keys.")
 
-(defvar tosrun-screen-temple-map
+(defvar tos-run-temple-map
   (let ((map (make-sparse-keymap)))
-    (tosrun-screen--bind-keys map (append (number-sequence 32 126)
-                                       '(backtab) tosrun-screen--function-keys)
-                           (lambda (key) (tosrun-screen--give-way key #'tosrun-screen--temple-p)))
-    (tosrun-screen--bind-mouse map)
-    (tosrun-screen--bind-commands map))
+    (tos-run--bind-keys map (append (number-sequence 32 126)
+                                    '(backtab) tos-run--function-keys)
+                        (lambda (key) (tos-run--give-way key #'tos-run--temple-p)))
+    (tos-run--bind-mouse map)
+    (tos-run--bind-commands map))
   "Keymap of the image while TempleOS gets plain keys.")
 
-(defvar tosrun-screen-all-map
+(defvar tos-run-all-map
   (let ((map (make-sparse-keymap)))
-    (tosrun-screen--bind-keys map (append (number-sequence 32 126)
-                                       '(backtab) tosrun-screen--function-keys)
-                           (lambda (_key) #'tosrun-screen-input))
-    (tosrun-screen--bind-mouse map)
-    (define-key map (kbd "C-M-e") #'tosrun-screen-keys-temple)
+    (tos-run--bind-keys map (append (number-sequence 32 126)
+                                    '(backtab) tos-run--function-keys)
+                        (lambda (_key) #'tos-run-input))
+    (tos-run--bind-mouse map)
+    (define-key map (kbd "C-M-e") #'tos-run-keys-temple)
     map)
   "Keymap of the image while TempleOS gets all keys.")
 
-(defvar tosrun-screen-mouse-map
-  (tosrun-screen--bind-mouse (make-sparse-keymap))
+(defvar tos-run-mouse-map
+  (tos-run--bind-mouse (make-sparse-keymap))
   "Keymap of the image while Emacs gets the keys: only the mouse.")
 
-(defun tosrun-screen--keymap ()
+(defun tos-run--keymap ()
   "Return the keymap that the image should have now, or nil."
-  (when (tosrun-screen--live-p)
-    (pcase tosrun-screen--keys
-      ('temple tosrun-screen-temple-map)
-      ('all tosrun-screen-all-map)
-      (_ tosrun-screen-mouse-map))))
+  (when (tos-run--live-p)
+    (pcase tos-run--keys
+      ('temple tos-run-temple-map)
+      ('all tos-run-all-map)
+      (_ tos-run-mouse-map))))
 
 ;;;; The three states, and modal editing
 
 (defvar evil-state)
 
-(defvar tosrun-screen-modal-packages
+(defvar tos-run-modal-packages
   `((evil-local-mode
      ,(lambda () (not (memq evil-state '(insert emacs))))
      evil-normal-state evil-insert-state)
@@ -570,155 +570,155 @@ all buffers: the start of the names of its commands.")
 (declare-function god-local-mode "ext:god-mode")
 (declare-function meow--switch-state "ext:meow-util")
 
-(defun tosrun-screen--modal-package ()
-  "Return the element of `tosrun-screen-modal-packages' in use here, or nil."
+(defun tos-run--modal-package ()
+  "Return the element of `tos-run-modal-packages' in use here, or nil."
   (seq-find (lambda (package)
               (and (boundp (car package)) (symbol-value (car package))))
-            tosrun-screen-modal-packages))
+            tos-run-modal-packages))
 
-(defun tosrun-screen--commanding-p ()
+(defun tos-run--commanding-p ()
   "Return t if a modal editing package takes plain keys as commands."
-  (when-let* ((package (tosrun-screen--modal-package)))
+  (when-let* ((package (tos-run--modal-package)))
     (and (funcall (nth 1 package)) t)))
 
-(defvar tosrun-screen--borrowed nil
+(defvar tos-run--borrowed nil
   "The function that gives the state common to all buffers back, or nil.")
 
-(defun tosrun-screen--borrow ()
+(defun tos-run--borrow ()
   "Have a modal package with one state for all buffers type in a screen.
 When another buffer has the keyboard, it takes commands again."
   (with-current-buffer (window-buffer (selected-window))
-    (if (and (derived-mode-p 'tosrun-screen-mode) (tosrun-screen--live-p)
-             (not (eq tosrun-screen--keys 'emacs)))
-        (when-let* ((package (tosrun-screen--modal-package))
+    (if (and (derived-mode-p 'tos-run-mode) (tos-run--live-p)
+             (not (eq tos-run--keys 'emacs)))
+        (when-let* ((package (tos-run--modal-package))
                     ((nth 4 package))
-                    ((tosrun-screen--commanding-p)))
-          (setq tosrun-screen--borrowed (nth 2 package))
+                    ((tos-run--commanding-p)))
+          (setq tos-run--borrowed (nth 2 package))
           (funcall (nth 3 package)))
-      (when (and tosrun-screen--borrowed (not (window-minibuffer-p)))
-        (funcall (prog1 tosrun-screen--borrowed
-                   (setq tosrun-screen--borrowed nil)))))))
+      (when (and tos-run--borrowed (not (window-minibuffer-p)))
+        (funcall (prog1 tos-run--borrowed
+                   (setq tos-run--borrowed nil)))))))
 
-(defun tosrun-screen--set-keys (keys)
+(defun tos-run--set-keys (keys)
   "Go to the state KEYS: `temple', `emacs' or `all'."
-  (unless (eq tosrun-screen--keys keys)
-    (setq tosrun-screen--keys keys)
-    (tosrun-screen--show)
+  (unless (eq tos-run--keys keys)
+    (setq tos-run--keys keys)
+    (tos-run--show)
     ;; A key that is down now is not meant for TempleOS.
-    (setcar tosrun-screen--keyboard nil)
-    (tosrun-screen--update-keyboard)
+    (setcar tos-run--keyboard nil)
+    (tos-run--update-keyboard)
     (force-mode-line-update)))
 
-(defun tosrun-screen--go (keys)
+(defun tos-run--go (keys)
   "Go to the state KEYS, and take the modal editing package along."
-  (when-let* ((package (tosrun-screen--modal-package)))
-    (when (xor (eq keys 'emacs) (tosrun-screen--commanding-p))
+  (when-let* ((package (tos-run--modal-package)))
+    (when (xor (eq keys 'emacs) (tos-run--commanding-p))
       (funcall (nth (if (eq keys 'emacs) 2 3) package))
-      (setq tosrun-screen--borrowed nil)))
-  (setq tosrun-screen--commanding (tosrun-screen--commanding-p))
-  (tosrun-screen--set-keys keys))
+      (setq tos-run--borrowed nil)))
+  (setq tos-run--commanding (tos-run--commanding-p))
+  (tos-run--set-keys keys))
 
-(defun tosrun-screen-keys-emacs ()
+(defun tos-run-keys-emacs ()
   "Have all key bindings of Emacs work in this screen, modal ones too.
 TempleOS gets only what is left.  In this state already, give the
 plain keys back to TempleOS."
   (interactive)
-  (if (eq tosrun-screen--keys 'emacs)
-      (tosrun-screen-keys-temple)
-    (tosrun-screen--go 'emacs)
+  (if (eq tos-run--keys 'emacs)
+      (tos-run-keys-temple)
+    (tos-run--go 'emacs)
     (message "Emacs keys; %s goes back to TempleOS"
-             (substitute-command-keys "\\[tosrun-screen-keys-emacs]"))))
+             (substitute-command-keys "\\[tos-run-keys-emacs]"))))
 
-(defun tosrun-screen-keys-temple ()
+(defun tos-run-keys-temple ()
   "Send plain keys to TempleOS; Emacs keeps those with Control and Meta."
   (interactive)
-  (tosrun-screen--go 'temple)
+  (tos-run--go 'temple)
   (message "TempleOS keys; %s for Emacs keys, %s for all"
-           (substitute-command-keys "\\[tosrun-screen-keys-emacs]")
-           (substitute-command-keys "\\[tosrun-screen-keys-all]")))
+           (substitute-command-keys "\\[tos-run-keys-emacs]")
+           (substitute-command-keys "\\[tos-run-keys-all]")))
 
-(defun tosrun-screen-keys-all ()
+(defun tos-run-keys-all ()
   "Send all keys to TempleOS but C-M-e, which ends that."
   (interactive)
-  (tosrun-screen--go 'all)
+  (tos-run--go 'all)
   (message "All keys go to TempleOS; C-M-e ends that"))
 
-(defun tosrun-screen-keys-next (event)
+(defun tos-run-keys-next (event)
   "Go to the next state of the screen whose mode line EVENT clicked on."
   (interactive "e")
   (with-selected-window (posn-window (event-start event))
-    (pcase tosrun-screen--keys
-      ('temple (tosrun-screen-keys-emacs))
-      ('emacs (tosrun-screen-keys-all))
-      (_ (tosrun-screen-keys-temple)))))
+    (pcase tos-run--keys
+      ('temple (tos-run-keys-emacs))
+      ('emacs (tos-run-keys-all))
+      (_ (tos-run-keys-temple)))))
 
-(defun tosrun-screen--pre-command ()
+(defun tos-run--pre-command ()
   "Note whether plain keys are a modal package's, before a command."
-  (setq tosrun-screen--commanding (tosrun-screen--commanding-p)))
+  (setq tos-run--commanding (tos-run--commanding-p)))
 
-(defun tosrun-screen--post-command ()
+(defun tos-run--post-command ()
   "Follow a command that changed the state of a modal package."
-  (let ((commanding (tosrun-screen--commanding-p))
-        (prefix (nth 4 (tosrun-screen--modal-package))))
+  (let ((commanding (tos-run--commanding-p))
+        (prefix (nth 4 (tos-run--modal-package))))
     ;; This runs without the one above, too, when a command loop starts.
-    (unless (memq tosrun-screen--commanding (list commanding 'unknown))
+    (unless (memq tos-run--commanding (list commanding 'unknown))
       ;; A state of all buffers changes for others, too: Xah Fly Keys
       ;; takes commands after each use of the minibuffer.
       (if (or (null prefix)
               (and (symbolp this-command)
                    (string-prefix-p prefix (symbol-name this-command))))
-          (tosrun-screen--set-keys (if commanding 'emacs 'temple))
-        (tosrun-screen--borrow))))
-  (setq tosrun-screen--commanding 'unknown
+          (tos-run--set-keys (if commanding 'emacs 'temple))
+        (tos-run--borrow))))
+  (setq tos-run--commanding 'unknown
         cursor-type nil))
 
-(defvar tosrun-screen--mode-line-map
+(defvar tos-run--mode-line-map
   (let ((map (make-sparse-keymap)))
-    (define-key map [mode-line mouse-1] #'tosrun-screen-keys-next)
+    (define-key map [mode-line mouse-1] #'tos-run-keys-next)
     map))
 
-(defun tosrun-screen--mode-line ()
+(defun tos-run--mode-line ()
   "Return what the mode line says after the name of the mode."
-  (if (not (tosrun-screen--live-p))
-      (if (process-live-p tosrun-screen--process) ":start" ":ended")
+  (if (not (tos-run--live-p))
+      (if (process-live-p tos-run--process) ":start" ":ended")
     (concat " "
-            (propertize (pcase tosrun-screen--keys
+            (propertize (pcase tos-run--keys
                           ('temple "[TempleOS keys]")
                           ('all "[all keys: C-M-e]")
                           (_ "[Emacs keys]"))
                         'help-echo "mouse-1: who gets the keys"
                         'mouse-face 'mode-line-highlight
-                        'local-map tosrun-screen--mode-line-map))))
+                        'local-map tos-run--mode-line-map))))
 
 ;;;; Which screen has the keyboard
 
-(defun tosrun-screen--update-keyboard (&rest _)
-  "Tell each TOSRUN whether the keyboard is at its screen, if that changed."
+(defun tos-run--update-keyboard (&rest _)
+  "Tell each TOS whether the keyboard is at its screen, if that changed."
   (let* ((window (selected-window))
          (frame (window-frame window))
          (display (and (eq (framep frame) 'x) (frame-parameter frame 'display))))
-    (dolist (buffer (tosrun-screen--buffers))
+    (dolist (buffer (tos-run--buffers))
       (with-current-buffer buffer
         (let ((here (and (eq (window-buffer window) buffer)
                          (frame-focus-state frame)
                          t)))
-          (when (tosrun-screen--live-p)
-            (when (and here display (not (equal display (cdr tosrun-screen--keyboard))))
-              (tosrun-screen--send "x %s %s" display (or (getenv "XAUTHORITY") "-"))
-              (setcdr tosrun-screen--keyboard display))
-            (unless (eq here (car tosrun-screen--keyboard))
-              (tosrun-screen--send "k %d" (if here 1 0))
-              (setcar tosrun-screen--keyboard here))))))
-    (tosrun-screen--borrow)))
+          (when (tos-run--live-p)
+            (when (and here display (not (equal display (cdr tos-run--keyboard))))
+              (tos-run--send "x %s %s" display (or (getenv "XAUTHORITY") "-"))
+              (setcdr tos-run--keyboard display))
+            (unless (eq here (car tos-run--keyboard))
+              (tos-run--send "k %d" (if here 1 0))
+              (setcar tos-run--keyboard here))))))
+    (tos-run--borrow)))
 
 ;;;; The mouse
 
-(defun tosrun-screen--button-bit (event)
-  "Return the TOSRUN bit of the mouse button of EVENT, or 0."
+(defun tos-run--button-bit (event)
+  "Return the TOS bit of the mouse button of EVENT, or 0."
   (pcase (event-basic-type event)
     ('mouse-1 1) ('mouse-3 2) ('mouse-2 4) ('mouse-8 8) ('mouse-9 16) (_ 0)))
 
-(defun tosrun-screen--mouse-xy (event)
+(defun tos-run--mouse-xy (event)
   "Return the pixel (X . Y) of the picture that the mouse EVENT is at, or nil."
   (let ((posn (event-end event)))
     (when (and (windowp (posn-window posn))
@@ -727,43 +727,43 @@ plain keys back to TempleOS."
       ;; Window coordinates less the centering margin: this works on
       ;; the image, on its margin and below it alike.
       (when-let* ((xy (posn-x-y posn)))
-        (cons (floor (- (car xy) (car tosrun-screen--margin)) tosrun-screen--scale)
-              (floor (- (cdr xy) (cdr tosrun-screen--margin))
-                     tosrun-screen--scale))))))
+        (cons (floor (- (car xy) (car tos-run--margin)) tos-run--scale)
+              (floor (- (cdr xy) (cdr tos-run--margin))
+                     tos-run--scale))))))
 
-(defun tosrun-screen--mouse (event)
-  "Send the mouse EVENT to TOSRUN."
+(defun tos-run--mouse (event)
+  "Send the mouse EVENT to TOS."
   (let ((modifiers (event-modifiers event))
         (window (posn-window (event-start event))))
     ;; A click in a screen that is not selected also selects it.
     (when (and (memq 'down modifiers) (window-live-p window)
                (not (eq window (selected-window))))
       (select-window window))
-    (when (derived-mode-p 'tosrun-screen-mode)
+    (when (derived-mode-p 'tos-run-mode)
       (pcase (event-basic-type event)
-        ((or 'wheel-up 'mouse-4) (tosrun-screen--send "w -1"))
-        ((or 'wheel-down 'mouse-5) (tosrun-screen--send "w 1"))
+        ((or 'wheel-up 'mouse-4) (tos-run--send "w -1"))
+        ((or 'wheel-down 'mouse-5) (tos-run--send "w 1"))
         (_
-         (let ((bit (tosrun-screen--button-bit event)))
-           (setq tosrun-screen--buttons
+         (let ((bit (tos-run--button-bit event)))
+           (setq tos-run--buttons
                  (if (memq 'down modifiers)
-                     (logior tosrun-screen--buttons bit)
-                   (logand tosrun-screen--buttons (lognot bit)))
+                     (logior tos-run--buttons bit)
+                   (logand tos-run--buttons (lognot bit)))
                  ;; A button can come up outside of the screen.
-                 tosrun-screen--mouse-at (or (tosrun-screen--mouse-xy event)
-                                          tosrun-screen--mouse-at))
-           (tosrun-screen--send "m %d %d %d" (car tosrun-screen--mouse-at)
-                             (cdr tosrun-screen--mouse-at) tosrun-screen--buttons)))))))
+                 tos-run--mouse-at (or (tos-run--mouse-xy event)
+                                       tos-run--mouse-at))
+           (tos-run--send "m %d %d %d" (car tos-run--mouse-at)
+                          (cdr tos-run--mouse-at) tos-run--buttons)))))))
 
 ;;;; The mouse pointer
 
-(defvar tosrun-screen--saved-hourglass 'unset
+(defvar tos-run--saved-hourglass 'unset
   "`x-hourglass-pointer-shape' before a screen hid the pointer.")
 
 (defvar x-hourglass-pointer-shape)
 (defvar x-pointer-invisible)
 
-(defun tosrun-screen--refresh-pointers ()
+(defun tos-run--refresh-pointers ()
   "Make every graphic frame build its pointers again."
   (dolist (frame (frame-list))
     (when (and (memq (framep frame) '(x w32 ns pgtk haiku))
@@ -771,32 +771,32 @@ plain keys back to TempleOS."
       (modify-frame-parameters
        frame `((mouse-color . ,(frame-parameter frame 'mouse-color)))))))
 
-(defun tosrun-screen--pointer (hide)
+(defun tos-run--pointer (hide)
   "HIDE the pointer over screens, or show it again if HIDE is nil."
   (when (and (boundp 'x-pointer-invisible) (boundp 'x-hourglass-pointer-shape))
-    (cond ((and hide (eq tosrun-screen--saved-hourglass 'unset))
-           (setq tosrun-screen--saved-hourglass x-hourglass-pointer-shape
+    (cond ((and hide (eq tos-run--saved-hourglass 'unset))
+           (setq tos-run--saved-hourglass x-hourglass-pointer-shape
                  x-hourglass-pointer-shape x-pointer-invisible)
-           (tosrun-screen--refresh-pointers))
-          ((and (not hide) (not (eq tosrun-screen--saved-hourglass 'unset)))
-           (setq x-hourglass-pointer-shape tosrun-screen--saved-hourglass
-                 tosrun-screen--saved-hourglass 'unset)
-           (tosrun-screen--refresh-pointers)))))
+           (tos-run--refresh-pointers))
+          ((and (not hide) (not (eq tos-run--saved-hourglass 'unset)))
+           (setq x-hourglass-pointer-shape tos-run--saved-hourglass
+                 tos-run--saved-hourglass 'unset)
+           (tos-run--refresh-pointers)))))
 
 ;;;; The buffer and the processes
 
-(define-derived-mode tosrun-screen-mode nil "TOSRUN"
-  "The TempleOS screen of TOSRUN.  Keys and the mouse go to TempleOS.
-\\<tosrun-screen-mode-map>
+(define-derived-mode tos-run-mode nil "TOS"
+  "The TempleOS screen of TOS.  Keys and the mouse go to TempleOS.
+\\<tos-run-mode-map>
 There are three states.  At the start, TempleOS gets the keys without
 Control and Meta, and Emacs keeps those with them that it has a use for.
-\\[tosrun-screen-keys-emacs] is for Emacs keys: all key bindings work, also those of modal
-editing packages; it goes back, too.  \\[tosrun-screen-keys-all] is for all keys: TempleOS
-gets every key but \\<tosrun-screen-all-map>\\[tosrun-screen-keys-temple], which goes back.
-\\<tosrun-screen-mode-map>
-\\[tosrun-screen-send-literal] sends the next key to TempleOS, whatever it is.
+\\[tos-run-keys-emacs] is for Emacs keys: all key bindings work, also those of modal
+editing packages; it goes back, too.  \\[tos-run-keys-all] is for all keys: TempleOS
+gets every key but \\<tos-run-all-map>\\[tos-run-keys-temple], which goes back.
+\\<tos-run-mode-map>
+\\[tos-run-send-literal] sends the next key to TempleOS, whatever it is.
 
-\\{tosrun-screen-mode-map}"
+\\{tos-run-mode-map}"
   (setq buffer-read-only t
         cursor-type nil
         truncate-lines t
@@ -809,119 +809,119 @@ gets every key but \\<tosrun-screen-all-map>\\[tosrun-screen-keys-temple], which
               display-line-numbers nil
               global-hl-line-mode nil
               line-spacing nil
-              mode-line-process '(:eval (tosrun-screen--mode-line)))
+              mode-line-process '(:eval (tos-run--mode-line)))
   (dolist (state '(default normal insert visual replace operator motion emacs))
     (set (make-local-variable
           (intern (format (if (eq state 'default) "evil-%s-cursor"
                             "evil-%s-state-cursor")
                           state)))
          '(nil)))                       ; no cursor
-  (when tosrun-screen-hide-pointer (tosrun-screen--pointer t))
-  (add-hook 'kill-emacs-hook #'tosrun-screen--exit)
-  (add-hook 'window-size-change-functions #'tosrun-screen--resize)
-  (add-hook 'window-buffer-change-functions #'tosrun-screen--update-keyboard)
-  (add-hook 'window-selection-change-functions #'tosrun-screen--update-keyboard)
-  (add-function :after after-focus-change-function #'tosrun-screen--update-keyboard)
-  (add-hook 'pre-command-hook #'tosrun-screen--pre-command nil t)
-  (add-hook 'post-command-hook #'tosrun-screen--post-command 90 t)
-  (add-hook 'kill-buffer-hook #'tosrun-screen--cleanup nil t)
-  (add-hook 'change-major-mode-hook #'tosrun-screen--cleanup nil t)
-  (tosrun-screen--show))
+  (when tos-run-hide-pointer (tos-run--pointer t))
+  (add-hook 'kill-emacs-hook #'tos-run--exit)
+  (add-hook 'window-size-change-functions #'tos-run--resize)
+  (add-hook 'window-buffer-change-functions #'tos-run--update-keyboard)
+  (add-hook 'window-selection-change-functions #'tos-run--update-keyboard)
+  (add-function :after after-focus-change-function #'tos-run--update-keyboard)
+  (add-hook 'pre-command-hook #'tos-run--pre-command nil t)
+  (add-hook 'post-command-hook #'tos-run--post-command 90 t)
+  (add-hook 'kill-buffer-hook #'tos-run--cleanup nil t)
+  (add-hook 'change-major-mode-hook #'tos-run--cleanup nil t)
+  (tos-run--show))
 
 ;; Other packages leave the keys of such buffers alone.
-(put 'tosrun-screen-mode 'mode-class 'special)
+(put 'tos-run-mode 'mode-class 'special)
 
 (declare-function evil-set-initial-state "ext:evil-core")
 (declare-function evil-set-command-property "ext:evil-common")
 (with-eval-after-load 'evil
-  (evil-set-initial-state 'tosrun-screen-mode 'insert)
+  (evil-set-initial-state 'tos-run-mode 'insert)
   ;; Evil records what is typed, to do it again.
-  (evil-set-command-property 'tosrun-screen-input :repeat 'ignore))
+  (evil-set-command-property 'tos-run-input :repeat 'ignore))
 
-;; The socket is only for one TOSRUN to connect, once.
-(defun tosrun-screen--hang-up ()
-  "Listen no longer for a TOSRUN, and remove the socket."
-  (when (process-live-p tosrun-screen--server)
-    (delete-process tosrun-screen--server))
-  (when (and tosrun-screen--socket (file-exists-p tosrun-screen--socket))
-    (delete-file tosrun-screen--socket)))
+;; The socket is only for one TOS to connect, once.
+(defun tos-run--hang-up ()
+  "Listen no longer for a TOS, and remove the socket."
+  (when (process-live-p tos-run--server)
+    (delete-process tos-run--server))
+  (when (and tos-run--socket (file-exists-p tos-run--socket))
+    (delete-file tos-run--socket)))
 
-(defun tosrun-screen--exit ()
+(defun tos-run--exit ()
   "Leave no sockets behind when Emacs ends: it kills no buffers then."
-  (dolist (buffer (tosrun-screen--buffers))
-    (with-current-buffer buffer (tosrun-screen--hang-up))))
+  (dolist (buffer (tos-run--buffers))
+    (with-current-buffer buffer (tos-run--hang-up))))
 
-(defun tosrun-screen--cleanup ()
-  "Let go of TOSRUN, or stop it if it was started for the current buffer."
-  (unless tosrun-screen--attached
-    (tosrun-screen--send "q")
-    (when (process-live-p tosrun-screen--process)
-      (let ((process tosrun-screen--process))
+(defun tos-run--cleanup ()
+  "Let go of TOS, or stop it if it was started for the current buffer."
+  (unless tos-run--attached
+    (tos-run--send "q")
+    (when (process-live-p tos-run--process)
+      (let ((process tos-run--process))
         (run-at-time 2 nil (lambda ()
                              (when (process-live-p process)
                                (kill-process process)))))))
-  (when (process-live-p tosrun-screen--connection)
-    (delete-process tosrun-screen--connection))
-  (tosrun-screen--hang-up)
-  (when tosrun-screen--borrowed
-    (funcall (prog1 tosrun-screen--borrowed (setq tosrun-screen--borrowed nil))))
-  (unless (remq (current-buffer) (tosrun-screen--buffers))
-    (tosrun-screen--pointer nil)
-    (remove-hook 'kill-emacs-hook #'tosrun-screen--exit)
-    (remove-hook 'window-size-change-functions #'tosrun-screen--resize)
-    (remove-hook 'window-buffer-change-functions #'tosrun-screen--update-keyboard)
-    (remove-hook 'window-selection-change-functions #'tosrun-screen--update-keyboard)
-    (remove-function after-focus-change-function #'tosrun-screen--update-keyboard)))
+  (when (process-live-p tos-run--connection)
+    (delete-process tos-run--connection))
+  (tos-run--hang-up)
+  (when tos-run--borrowed
+    (funcall (prog1 tos-run--borrowed (setq tos-run--borrowed nil))))
+  (unless (remq (current-buffer) (tos-run--buffers))
+    (tos-run--pointer nil)
+    (remove-hook 'kill-emacs-hook #'tos-run--exit)
+    (remove-hook 'window-size-change-functions #'tos-run--resize)
+    (remove-hook 'window-buffer-change-functions #'tos-run--update-keyboard)
+    (remove-hook 'window-selection-change-functions #'tos-run--update-keyboard)
+    (remove-function after-focus-change-function #'tos-run--update-keyboard)))
 
-(defun tosrun-screen--connected (process event)
-  "Take note that TOSRUN connected or went away: PROCESS had EVENT."
-  (let ((buffer (process-get process 'tosrun-screen-buffer)))
+(defun tos-run--connected (process event)
+  "Take note that TOS connected or went away: PROCESS had EVENT."
+  (let ((buffer (process-get process 'tos-run-buffer)))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
         (cond
          ((string-prefix-p "open" event)
-          (setq tosrun-screen--connection process
-                tosrun-screen--keyboard (list nil))
-          (tosrun-screen--hang-up)         ; one TOSRUN is enough
-          (when tosrun-screen-view (tosrun-screen--send-view))
-          (tosrun-screen--update-keyboard)
+          (setq tos-run--connection process
+                tos-run--keyboard (list nil))
+          (tos-run--hang-up)         ; one TOS is enough
+          (when tos-run-view (tos-run--send-view))
+          (tos-run--update-keyboard)
           (when (eq (window-buffer) buffer)
             (message "TempleOS keys; %s for Emacs keys, %s for all"
-                     (substitute-command-keys "\\[tosrun-screen-keys-emacs]")
-                     (substitute-command-keys "\\[tosrun-screen-keys-all]"))))
-         ((and (eq process tosrun-screen--connection) (not (process-live-p process)))
-          (tosrun-screen--show)            ; without its keymap
+                     (substitute-command-keys "\\[tos-run-keys-emacs]")
+                     (substitute-command-keys "\\[tos-run-keys-all]"))))
+         ((and (eq process tos-run--connection) (not (process-live-p process)))
+          (tos-run--show)            ; without its keymap
           (message "The TempleOS screen %s closed" (buffer-name))))
         (force-mode-line-update)))))
 
-(defun tosrun-screen--open (command name attach)
-  "Run COMMAND, a list, to have a TOSRUN show its screen in a new buffer.
-NAME is the buffer's name.  If ATTACH is non-nil, that TOSRUN runs already
+(defun tos-run--open (command name attach)
+  "Run COMMAND, a list, to have a TOS show its screen in a new buffer.
+NAME is the buffer's name.  If ATTACH is non-nil, that TOS runs already
 and COMMAND ends once it has connected.  Return the buffer."
   (let* ((buffer (generate-new-buffer name))
          (log (get-buffer-create (format "%s log" (buffer-name buffer))))
          (socket (make-temp-name
-                  (expand-file-name "tosrun-screen-" temporary-file-directory))))
+                  (expand-file-name "tos-run-" temporary-file-directory))))
     (with-current-buffer log (erase-buffer))
     (condition-case err
         (with-current-buffer buffer
-          (tosrun-screen-mode)
-          (setq tosrun-screen--socket socket
-                tosrun-screen--attached attach
-                tosrun-screen--server
+          (tos-run-mode)
+          (setq tos-run--socket socket
+                tos-run--attached attach
+                tos-run--server
                 (make-network-process
-                 :name "tosrun-screen-server"
+                 :name "tos-run-server"
                  :server t
                  :family 'local
                  :service socket
                  :coding 'binary
                  :noquery t
-                 :filter #'tosrun-screen--filter
-                 :sentinel #'tosrun-screen--connected
-                 :plist (list 'tosrun-screen-buffer buffer))
-                tosrun-screen--process
+                 :filter #'tos-run--filter
+                 :sentinel #'tos-run--connected
+                 :plist (list 'tos-run-buffer buffer))
+                tos-run--process
                 (make-process
-                 :name "tosrun-screen"
+                 :name "tos-run"
                  :buffer log
                  :connection-type 'pipe
                  :noquery t
@@ -931,10 +931,10 @@ and COMMAND ends once it has connected.  Return the buffer."
                    (unless (or (process-live-p process)
                                (and attach (zerop (process-exit-status process))))
                      (message "TempleOS ended: %s"
-                              (tosrun-screen--last-words log (string-trim event)))
+                              (tos-run--last-words log (string-trim event)))
                      (when (buffer-live-p buffer)
                        (with-current-buffer buffer
-                         (tosrun-screen--hang-up)          ; none will come now
+                         (tos-run--hang-up)          ; none will come now
                          (force-mode-line-update))))))))
       (error                            ; no such program
        (kill-buffer buffer)
@@ -942,70 +942,70 @@ and COMMAND ends once it has connected.  Return the buffer."
     (pop-to-buffer-same-window buffer)
     buffer))
 
-(defun tosrun-screen--last-words (log event)
+(defun tos-run--last-words (log event)
   "Return EVENT, with the last line of the buffer LOG if there is one."
   (let ((line (and (buffer-live-p log)
                    (with-current-buffer log
                      (goto-char (point-max))
                      (skip-chars-backward " \n")
                      (buffer-substring (line-beginning-position) (point))))))
-    (if (and line (string-prefix-p "tosrun:" line)) (concat event ": " line) event)))
+    (if (and line (string-prefix-p "tos:" line)) (concat event ": " line) event)))
 
-(defconst tosrun-screen--directory
+(defconst tos-run--directory
   (file-name-directory (file-truename (or load-file-name buffer-file-name
                                           default-directory)))
   "The folder that this file is in.")
 
-(defun tosrun-screen--program ()
-  "Return the TOSRUN program."
-  (let ((built (expand-file-name "../tosrun" tosrun-screen--directory)))
-    (cond (tosrun-screen-program (expand-file-name tosrun-screen-program))
+(defun tos-run--program ()
+  "Return the TOS program."
+  (let ((built (expand-file-name "../tos" tos-run--directory)))
+    (cond (tos-run-program (expand-file-name tos-run-program))
           ((and (file-regular-p built) (file-executable-p built)) built)
-          ((executable-find "tosrun"))
-          (t (user-error "Set `tosrun-screen-program' to the TOSRUN program first")))))
+          ((executable-find "tos"))
+          (t (user-error "Set `tos-run-program' to the TOS program first")))))
 
 ;;;###autoload
-(defun tosrun-screen-start (command &optional name)
-  "Run the TOSRUN COMMAND, a list of program and arguments, in a buffer.
+(defun tos-run-start (command &optional name)
+  "Run the TOS COMMAND, a list of program and arguments, in a buffer.
 --emacs-socket and its socket are added to COMMAND.  NAME is the
-buffer name, *tosrun-screen* by default.  Return the buffer."
-  (tosrun-screen--open command (or name "*tosrun-screen*") nil))
+buffer name, *tos-run* by default.  Return the buffer."
+  (tos-run--open command (or name "*tos-run*") nil))
 
 ;;;###autoload
-(defun tosrun-screen (&optional arguments)
-  "Start the TempleOS desktop of TOSRUN in a buffer.
+(defun tos-run (&optional arguments)
+  "Start the TempleOS desktop of TOS in a buffer.
 With a prefix argument, read more command-line ARGUMENTS first.
-TOSRUN is `tosrun-screen-program'."
+TOS is `tos-run-program'."
   (interactive
    (list (and current-prefix-arg
               (split-string-and-unquote
-               (read-string "More TOSRUN arguments: ")))))
-  (tosrun-screen-start (append (list (tosrun-screen--program))
-                            tosrun-screen-arguments arguments)))
+               (read-string "More TOS arguments: ")))))
+  (tos-run-start (append (list (tos-run--program))
+                         tos-run-arguments arguments)))
 
-(defun tosrun-screen--instances ()
-  "Return the TOSRUN instances that run, a list of (ID WHAT-IT-RUNS)."
+(defun tos-run--instances ()
+  "Return the TOS instances that run, a list of (ID WHAT-IT-RUNS)."
   (mapcar (lambda (line)
             (let ((words (split-string line)))
               (list (car words) (string-join (nthcdr 4 words) " "))))
-          (cdr (process-lines (tosrun-screen--program) "--list"))))
+          (cdr (process-lines (tos-run--program) "--list"))))
 
 ;;;###autoload
-(defun tosrun-screen-attach (id)
-  "Show the screen of the running TOSRUN instance ID in a buffer.
-It goes on without the buffer.  TOSRUN makes the IDs, or its --id option;
-\"tosrun --background\" starts an instance without a screen."
+(defun tos-run-attach (id)
+  "Show the screen of the running TOS instance ID in a buffer.
+It goes on without the buffer.  TOS makes the IDs, or its --id option;
+\"tos --background\" starts an instance without a screen."
   (interactive
-   (let* ((instances (or (tosrun-screen--instances)
-                         (user-error "No TOSRUN runs; M-x tosrun-screen starts one")))
+   (let* ((instances (or (tos-run--instances)
+                         (user-error "No TOS runs; M-x tos-run starts one")))
           (completion-extra-properties
            (list :annotation-function
                  (lambda (id) (concat "  " (cadr (assoc id instances)))))))
      (list (if (cdr instances)
-               (completing-read "TOSRUN instance: " instances nil t)
+               (completing-read "TOS instance: " instances nil t)
              (caar instances)))))
-  (tosrun-screen--open (list (tosrun-screen--program) "--to" id)
-                    (format "*tosrun-screen %s*" id) t))
+  (tos-run--open (list (tos-run--program) "--to" id)
+                 (format "*tos-run %s*" id) t))
 
-(provide 'tosrun-screen)
-;;; tosrun-screen.el ends here
+(provide 'tos-run)
+;;; tos-run.el ends here

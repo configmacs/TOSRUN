@@ -3,9 +3,9 @@
  * One table describes the options, for the parser and for --help.  An
  * option's value is the next argument, or follows a '=': --mount DIR,
  * --mount=DIR.  Programs run in the order they are given, and so do the
- * steps (--type, --wait, --shot ...).  With --to ID, all that is for a TOSRUN
+ * steps (--type, --wait, --shot ...).  With --to ID, all that is for a TOS
  * that runs already. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "host.h"
 #include <errno.h>
 #include <limits.h>
@@ -29,7 +29,7 @@ static const struct Opt {
 } table[] = {
     {-1, 0, "Programs", NULL, NULL},
     {O_CODE, 'e', "exec", "CODE", "run HolyC code", TO},
-    {O_OUTPUT, 'o', "output", "FILE", "don't run the program: make it an executable, FILE, that\nruns without TOSRUN"},
+    {O_OUTPUT, 'o', "output", "FILE", "don't run the program: make it an executable, FILE, that\nruns without TOS"},
     {O_EMBED, 0, "embed", "FILE", "with -o: put a file, or a folder, in the program, besides\nthose that it names"},
     {O_NO_EMBED, 0, "no-embed", NULL, "with -o: no files in the program but those of --embed"},
     {-1, 0, "Drives: C: is TempleOS, D: to L: are your folders, and A: and B: are in memory", NULL, NULL},
@@ -40,7 +40,7 @@ static const struct Opt {
     {O_RESET, 0, "factory-reset", NULL, "install TempleOS as C: again, and keep the old C: beside\nthe new one"},
     {O_LIGHT, 0, "light", NULL, "install the light TempleOS, without demos, games and apps:\nwith --install, --factory-reset, or if there is no C: yet"},
     {O_FULL, 0, "full", NULL, "the same for the full TempleOS, which is the default"},
-    {O_ROOT, 0, "root", "DIR", "the folder with C: (default: ~/.local/share/tosrun)"},
+    {O_ROOT, 0, "root", "DIR", "the folder with C: (default: ~/.local/share/tos)"},
     {-1, 0, "Patches: fixes for bugs in TempleOS", NULL, NULL},
     {O_NO_PATCH, 0, "no-patch", NULL, "none of them"},
     {O_PATCH, 0, "patch", "A,B", "only these"},
@@ -51,7 +51,7 @@ static const struct Opt {
     {O_WINDOW, 0, "window", "X,Y,W,H", "the window's place and size on your desktop", TO},
     {O_SCALE, 0, "scale", "N", "or its size: N times the view"},
     {O_HEADLESS, 0, "headless", NULL, "no window"},
-    {O_EMACS, 0, "emacs-socket", "PATH", "show the screen in Emacs (see lisp/tosrun-screen.el)", TO},
+    {O_EMACS, 0, "emacs-socket", "PATH", "show the screen in Emacs (see lisp/tos-run.el)", TO},
     {O_WAV, 0, "wav", "FILE", "record the PC speaker to a WAV file"},
     {-1, 0, "Steps, done in this order once TempleOS or the program is up", NULL, NULL},
     {O_TYPE, 0, "type", "TEXT", "type on the keyboard: text, {ENTER} {ESC} {CTRL+x}\n{F1} {WAIT:ms} {MS:x,y} {CLICK} ...", TO},
@@ -62,7 +62,7 @@ static const struct Opt {
     {O_SHOW, 0, "show", NULL, "open the window, or bring it to the front", TO},
     {O_HIDE, 0, "hide", NULL, "close the window, and go on without it", TO},
     {-1, 0, "Running in the background", NULL, NULL},
-    {O_BACKGROUND, 0, "background", NULL, "no window: print the ID of this TOSRUN when it is up and\nthe steps are done, and leave it running"},
+    {O_BACKGROUND, 0, "background", NULL, "no window: print the ID of this TOS when it is up and\nthe steps are done, and leave it running"},
     {O_ID, 0, "id", "NAME", "an ID of your choice (default: four random characters)"},
     {O_LIST, 0, "list", NULL, "show the ones that run, by ID", TO},
     {O_TO, 0, "to", "ID", "do the rest of this command in that one: programs, steps\nand --mount.  With nothing else: HolyC from stdin, line\nby line", TO},
@@ -77,9 +77,9 @@ static const struct Opt {
 };
 
 static void help(FILE *f) {
-  fprintf(f, "usage: tosrun [options] [FILE.HC ...]\n\n"
+  fprintf(f, "usage: tos [options] [FILE.HC ...]\n\n"
              "With no program: the TempleOS desktop.  With files or -e, TempleOS boots and\n"
-             "runs them in a terminal of their own, with their text on stdout too; TOSRUN exits\n"
+             "runs them in a terminal of their own, with their text on stdout too; TOS exits\n"
              "when they end, with status 1 after an exception.  A file named - is stdin.\n");
   for (size_t i = 0; i < ARRAY_LEN(table); i++) {
     const struct Opt *o = &table[i];
@@ -194,9 +194,9 @@ void opts_drives(void) {
 static void check(const char *not_to) {
   const Bool client = opts.to || opts.list || opts.ncloses;
   if (client && not_to)
-    host_die("--%s is for a TOSRUN that starts, not with --%s", not_to, opts.to ? "to" : opts.list ? "list" : "close");
+    host_die("--%s is for a TOS that starts, not with --%s", not_to, opts.to ? "to" : opts.list ? "list" : "close");
   if (opts.to) {
-    /* Here TOSRUN runs already: a folder without a letter gets the next free
+    /* Here TOS runs already: a folder without a letter gets the next free
      * drive there, and the steps all come now. */
     for (int i = 0; i < 26; i++)
       if (opts.drives[i]) opts.drives[i] = folder("--mount", opts.drives[i]);
@@ -207,12 +207,12 @@ static void check(const char *not_to) {
   if (opts.output) {
     const char *slash = strrchr(opts.output, '/');
     if (!opts.nprogs) host_die("--output %s: of which program?", opts.output);
-    if (!strcmp(slash ? slash + 1 : opts.output, "tosrun"))
-      host_die("--output %s: choose another name; the program would have its files in ~/.local/share/tosrun, as TOSRUN has its C:", opts.output);
+    if (!strcmp(slash ? slash + 1 : opts.output, "tos"))
+      host_die("--output %s: choose another name; the program would have its files in ~/.local/share/tos, as TOS has its C:", opts.output);
     host_headless = TRUE;
   }
   if (opts.light && opts.full) host_die("--light and --full: it is one or the other");
-  if (client && (opts.nprogs || opts.nsteps || opts.nmounts)) host_die("in which TOSRUN?  Say --to ID; tosrun --list shows them");
+  if (client && (opts.nprogs || opts.nsteps || opts.nmounts)) host_die("in which TOS?  Say --to ID; tos --list shows them");
   for (int i = 0; i < opts.nmounts; i++) {
     int l = 'D';
     while (l <= 'L' && opts.drives[l - 'A']) l++;
@@ -247,7 +247,7 @@ static void check(const char *not_to) {
     host_headless = TRUE;
     for (int i = 0; i < opts.nsteps; i++)
       if (opts.steps[i].kind == STEP_SCREEN || opts.steps[i].kind == STEP_READ)
-        host_die("--%s: with --background, ask for it afterwards: tosrun --to ID --%s",
+        host_die("--%s: with --background, ask for it afterwards: tos --to ID --%s",
                  opts.steps[i].kind == STEP_READ ? "read" : "screen", opts.steps[i].kind == STEP_READ ? "read" : "screen");
   }
 }
@@ -317,7 +317,7 @@ static void option(const struct Opt *o, const char *v) {
       break;
     case O_HEADLESS: host_headless = TRUE; break;
     case O_EMACS: {
-      char *full = NULL;               /* for --to: the other TOSRUN runs in another folder */
+      char *full = NULL;               /* for --to: the other TOS runs in another folder */
       if (v[0] != '/' && (full = getcwd(NULL, 0))) {
         char *p = host_need(malloc(strlen(full) + strlen(v) + 2));
         sprintf(p, "%s/%s", full, v);
@@ -342,11 +342,11 @@ static void option(const struct Opt *o, const char *v) {
       break;
     case O_LIST: opts.list = TRUE; break;
     case O_TO:
-      if (!id_ok(v)) host_die("--to %s: that is no ID; tosrun --list shows them", v);
+      if (!id_ok(v)) host_die("--to %s: that is no ID; tos --list shows them", v);
       opts.to = v;
       break;
     case O_CLOSE:
-      if (!id_ok(v)) host_die("--close %s: that is no ID; tosrun --list shows them", v);
+      if (!id_ok(v)) host_die("--close %s: that is no ID; tos --list shows them", v);
       if (opts.ncloses == ARRAY_LEN(opts.closes)) host_die("too many of --close");
       opts.closes[opts.ncloses++] = v;
       break;
@@ -355,9 +355,9 @@ static void option(const struct Opt *o, const char *v) {
       opts.cpus = (int)number(o, v, 1, MP_PROCESSORS_NUM);
       opts.cpus_given = TRUE;
       break;
-    case O_TEE: tosrun_tee = TRUE; break;
+    case O_TEE: tos_tee = TRUE; break;
     case O_DUMP: opts.dump = TRUE; break;
-    case O_VERBOSE: tosrun_verbose++; break;
+    case O_VERBOSE: tos_verbose++; break;
     case O_HELP: help(stdout); exit(0);
   }
 }
@@ -391,7 +391,7 @@ void opts_parse(int argc, char **argv) {
     } else
       for (size_t k = 0; k < ARRAY_LEN(table); k++)
         if (table[k].id >= 0 && table[k].ch == a[1] && !a[2]) o = &table[k];
-    if (!o) host_die("no option %s; tosrun --help shows them", a);
+    if (!o) host_die("no option %s; tos --help shows them", a);
     arg_prog[i] = o->id == O_CODE;
     if (o->val && !v) {
       if (++i == argc) host_die("--%s needs a value: %s", o->name, o->val);
@@ -402,6 +402,6 @@ void opts_parse(int argc, char **argv) {
     if (!(o->flags & TO) && !not_to) not_to = o->name;
     option(o, v);
   }
-  if (getenv("TOSRUN_BACKGROUND")) opts.background = TRUE;   /* it rebooted: background() */
+  if (getenv("TOS_BACKGROUND")) opts.background = TRUE;   /* it rebooted: background() */
   check(not_to);
 }

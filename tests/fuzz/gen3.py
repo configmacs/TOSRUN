@@ -3,8 +3,8 @@ arrays, -0.0, side effects in arguments and indexes."""
 import os
 from gen2 import Gen as Gen2, SIZE, INTS
 
-# lock, reading and writing another type, -0.0, index, argument, target; TOSRUN_KINDS=03 are two of them
-KINDS=[int(c) for c in os.environ.get('TOSRUN_KINDS','0123456')]
+# lock, reading and writing another type, -0.0, index, argument, target; TOS_KINDS=03 are two of them
+KINDS=[int(c) for c in os.environ.get('TOS_KINDS','0123456')]
 
 class Gen(Gen2):
   def make(s):

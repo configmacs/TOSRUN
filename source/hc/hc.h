@@ -1,4 +1,4 @@
-/* hc.h --- the TOSRUN HolyC compiler (internal declarations).
+/* hc.h --- the TOS HolyC compiler (internal declarations).
  *
  * The compiler keeps the TempleOS front-end interface: the lexer state
  * is a TempleOS CCmpCtrl, symbols are TempleOS CHash entries in task
@@ -11,9 +11,9 @@
  * emits x86-64 directly; Fs and Gs are plain globals instead of the FS
  * and GS segment registers.
  */
-#ifndef TOSRUN_HC_H
-#define TOSRUN_HC_H
-#include "../tosrun.h"
+#ifndef TOS_HC_H
+#define TOS_HC_H
+#include "../tos.h"
 #include "../kernel/kernel.h"
 #include "obj.h"
 
@@ -42,7 +42,7 @@ U8 *LexFirstRem(CCmpCtrl *cc, const U8 *marker, I64 *_len);
 void LexIncludeStr(CCmpCtrl *cc, const U8 *abs_filename, U8 *src, Bool actual_file);
 void LexAttachFile(CCmpCtrl *cc, const U8 *abs_filename);
 /* adam_patch.c */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 #define adam_patch_file(name, src, size) (src)
 #define adam_patch_decl(cc, name) ((void)0)
 #define adam_patch_body(cc, name) ((void)0)
@@ -267,12 +267,12 @@ struct Prs {
 
 /* asm.c */
 void asm_init(void);                         /* AsmHashLoad */
-#ifdef TOSRUN_RT                   /* what a program compiles while it runs has no assembly */
+#ifdef TOS_RT                   /* what a program compiles while it runs has no assembly */
 #define asm_join(p, cmp_flags) (LexExcept((p)->cc, (U8 *)"No assembler in this program at "), (CAOT *)NULL)
 #else
 CAOT *asm_join(Prs *p, I64 cmp_flags);       /* assemble asm {} or opcode statements */
 #endif
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 #define asm_fixup(cc, aot, p) ((void)(aot))
 #else
 void asm_fixup(CCmpCtrl *cc, CAOT *aot, Prs *p);  /* CmpFixUpJITAsm */
@@ -282,9 +282,9 @@ I64 AsmLexExpression(CCmpCtrl *cc);
 /* module.c: TempleOS's own compiler, for Cmp(), and Load() */
 /* TempleOS's own compiler is being read, to run here. */
 #define MODULE(cc) (((cc)->flags & CCF_AOT_COMPILE) != 0)
-/* A built-in patch (tosrun_fix[]): not in there, for that is to do what it does in TempleOS. */
-static inline Bool fix_on(CCmpCtrl *cc, int fix) { return tosrun_fix[fix] && !MODULE(cc); }
-#ifndef TOSRUN_RT
+/* A built-in patch (tos_fix[]): not in there, for that is to do what it does in TempleOS. */
+static inline Bool fix_on(CCmpCtrl *cc, int fix) { return tos_fix[fix] && !MODULE(cc); }
+#ifndef TOS_RT
 I64 module_import(CHashFun *f, const U8 *name);    /* the address of what the running system has by this name; 0: nothing */
 void module_task_gone(CTask *task);
 /* There is something of this name now: a module that Load() has loaded may wait for it. */
@@ -314,7 +314,7 @@ typedef struct ExpVar { I64 base, addr; CHashClass *cls; I64 of; } ExpVar;
 extern __thread ExpVar last_exp_var;
 U8 *LexStmt2Bin(CCmpCtrl *cc, I64 *_type, I64 cmp_flags);
 void prs_stream_blk(CCmpCtrl *cc);          /* #exe {} */
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_WEAK(prs_stream_blk);                    /* ExeCmdLine() brings it */
 #endif
 I64 hc_call_code(U8 *code);                  /* Call() */

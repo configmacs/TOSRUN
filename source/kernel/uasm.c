@@ -9,7 +9,7 @@
  * three: a HolyC `RM1&7==4` is `(RM1&7)==4`, and `i<<1+1` is `(i<<1)+1`.
  * The C below has the parentheses that HolyC did not need.
  */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
 
@@ -227,7 +227,7 @@ static U8 *reg_lst(I64 size, I64 REX) {
 }
 
 /* TempleOS calculates with the x87, and its table of opcodes has no SSE2.
- * These are the ones that TOSRUN's compiler makes (hc/gen.c, exe.c): behind the
+ * These are the ones that TOS's compiler makes (hc/gen.c, exe.c): behind the
  * prefix pfx, or none, and a REX, 0F op.  In 64-bit code only. */
 typedef struct SseInst {
   U8 pfx, op, store;               /* store: the register is what goes to the r/m */

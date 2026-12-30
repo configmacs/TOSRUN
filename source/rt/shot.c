@@ -1,6 +1,6 @@
 /* shot.c --- HostScrnShot() in a program: the picture as a PNG file.
  *
- * TOSRUN has libpng for this.  Here the deflate stream has the format's
+ * TOS has libpng for this.  Here the deflate stream has the format's
  * fixed codes, and of all matches only two are tried: the byte before,
  * and the row above.  That makes most TempleOS screens a few KB. */
 #include "../kernel/kernel.h"

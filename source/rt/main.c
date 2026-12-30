@@ -32,7 +32,7 @@ RT_WEAK(rt_names);
 int rt_argc;
 char **rt_argv;
 CTask *rt_task;
-U8 tosrun_fix[FIX_NUM];            /* as in the TOSRUN that made the program */
+U8 tos_fix[FIX_NUM];            /* as in the TOS that made the program */
 static volatile int status;
 
 /* ------------------------------------------------------------ the end */
@@ -42,24 +42,24 @@ static void (*fns[FNS])(void);
 static int nfns;
 
 /* Have fn called at the end; the last one first. */
-void tosrun_at_exit(void (*fn)(void)) {
+void tos_at_exit(void (*fn)(void)) {
   if (nfns < FNS) fns[nfns++] = fn;
 }
 
-void tosrun_cleanup(void) {
+void tos_cleanup(void) {
   while (nfns) fns[--nfns]();
 }
 
 static volatile I32 ended_by;      /* the signal, and a futex */
 
-void tosrun_exit(int st) {
+void tos_exit(int st) {
   static I32 by;
   I32 nobody = 0, me = (I32)pthread_self();
   if (!__atomic_compare_exchange_n(&by, &nobody, me, FALSE, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
     if (nobody != me) usleep(5000000);           /* two CPUs at once; else it is clean-up that ends in here */
     _exit(st);
   }
-  tosrun_cleanup();
+  tos_cleanup();
   if (ended_by) {                   /* as whoever sent the signal expects */
     signal(ended_by, SIG_DFL);
     raise(ended_by);
@@ -71,7 +71,7 @@ void tosrun_exit(int st) {
 static void *signal_main(void *arg) {
   while (!ended_by) syscall(SYS_futex, &ended_by, FUTEX_WAIT_PRIVATE, 0, NULL, NULL, 0);
   syscall(SYS_alarm, 10);           /* clean-up that hangs does not keep the program from ending */
-  tosrun_exit(128 + ended_by);
+  tos_exit(128 + ended_by);
 }
 
 static void on_signal(int sig) {
@@ -100,7 +100,7 @@ void host_log(const char *fmt, ...) {
   va_list ap;
   char *s;
   va_start(ap, fmt);
-  if (vasprintf(&s, fmt, ap) >= 0) fprintf(stderr, "%s\n", !strncmp(s, "tosrun: ", 8) ? s + 8 : s);
+  if (vasprintf(&s, fmt, ap) >= 0) fprintf(stderr, "%s\n", !strncmp(s, "tos: ", 8) ? s + 8 : s);
   va_end(ap);
 }
 
@@ -109,7 +109,7 @@ void Panic(const char *fmt, ...) {
   char *s;
   va_start(ap, fmt);
   if (vasprintf(&s, fmt, ap) >= 0) fprintf(stderr, "%s: %s\n", rt_name, s);
-  tosrun_exit(2);
+  tos_exit(2);
 }
 
 void host_die(const char *fmt, ...) {
@@ -117,7 +117,7 @@ void host_die(const char *fmt, ...) {
   char *s;
   va_start(ap, fmt);
   if (vasprintf(&s, fmt, ap) >= 0) fprintf(stderr, "%s: %s\n", rt_name, s);
-  tosrun_exit(1);
+  tos_exit(1);
 }
 
 /* What the program calls in place of something that is not in it. */
@@ -126,7 +126,7 @@ __attribute__((used)) void rt_missing(const char *name) {
   throw_(CH8("Missing"));
 }
 
-void Reboot(void) { tosrun_exit(status); }
+void Reboot(void) { tos_exit(status); }
 
 /* A whole file, with a 0 after it; malloc'ed. */
 U8 *host_file_get(const char *path, I64 *_size) {
@@ -197,7 +197,7 @@ static void run(const RtInit *i, const RtInit *end) {
   }
 }
 
-static void end(void) { tosrun_exit(status); }
+static void end(void) { tos_exit(status); }
 
 /* sched.c: a task is about to end. */
 void prog_task_end(CTask *task) {

@@ -1,6 +1,6 @@
 /* libc.h --- shared by the files that make up a program's C library. */
-#ifndef TOSRUN_RT_LIBC_H
-#define TOSRUN_RT_LIBC_H
+#ifndef TOS_RT_LIBC_H
+#define TOS_RT_LIBC_H
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif

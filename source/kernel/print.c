@@ -4,11 +4,11 @@
  * the same codes (%d %u %x %X %b %c %C %s %S %z %Z %f %e %g %n %p %P %q
  * %Q %D %T %F), the same flags (- 0 , t $ / h) and the same rounding.
  * Arguments are always 8-byte values, F64 as their bit pattern. */
-#include "../tosrun.h"
+#include "../tos.h"
 #include "kernel.h"
 #include <math.h>
 
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
 RT_WEAK(FileRead);                 /* the linker looks for %F in the program's strings */
 #define FileRead(name, size, attr) (FileRead ? FileRead(name, size, attr) : NULL)
 #endif
@@ -816,7 +816,7 @@ U8 *kfmt(const char *fmt, ...) {
 
 /* ------------------------------------------------------------ FunSeg */
 
-#ifndef TOSRUN_RT
+#ifndef TOS_RT
 static Bool has_lower(const U8 *s) {
   for (; *s; s++)
     if ('a' <= *s && *s <= 'z') return TRUE;
@@ -927,7 +927,7 @@ static void fun_seg_print(U8 *buf, I64 size, void *addr, I64 field_len, I64 flag
   I64 offset;
   field_len = flags & PRTF_TRUNCATE ? MinI64(field_len, size - 1) : 0;
   if (addr) {
-#ifdef TOSRUN_RT
+#ifdef TOS_RT
     const Bool is_fun = TRUE;
     const U8 *str = rt_fun_at(addr, &offset);
     if (str) {

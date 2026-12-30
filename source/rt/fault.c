@@ -1,9 +1,9 @@
 /* fault.c --- faults in a program: a report, and the exception 'Fault'.
  *
- * The same as in TOSRUN with nobody at its debugger (kernel/crash.c,
+ * The same as in TOS with nobody at its debugger (kernel/crash.c,
  * kernel/kdbg.c). */
 #include "../kernel/gregs.h"
-#include "../tosrun.h"
+#include "../tos.h"
 #include "../kernel/kernel.h"
 #include <errno.h>
 #include <pthread.h>
@@ -91,7 +91,7 @@ static void on_fault(int sig, siginfo_t *si, void *uc) {
     char b[96];
     if (rt_flush) rt_flush();
     (void)!write(2, b, snprintf(b, sizeof b, "signal %d at %#lx, address %#lx\n", sig, (long)g[G_RIP], (long)si->si_addr));
-    tosrun_cleanup();
+    tos_cleanup();
   }
   _exit(128 + sig);
 }
