@@ -25,6 +25,9 @@
  * CDoc read entry by entry (LexAttachDoc), keeps its meaning. */
 #define LFSF_TEXT_DOC 0x200
 #define LFSF_NAME_BELOW 0x400    /* a macro: full_name is that of the file below it */
+#define LFSF_FROM_EXE 0x800      /* tos lint: the text that a #exe block made */
+
+#include "check.h"
 
 typedef struct SrcBin { U32 num, flags, size, use_cnt; U8 *data; } SrcBin;
 typedef struct SrcDoc { I64 nbins; SrcBin *bins; } SrcDoc;   /* kept in CLexFile.doc */
@@ -221,7 +224,16 @@ void regs_choose_now(Prs *p);                /* where TempleOS does so in the mi
 
 /* A goto label: use_cnt counts the gotos to it (an asm label counts as
  * used), and one never used is warned about, as in TempleOS. */
-typedef struct GotoLbl { struct GotoLbl *next; U8 *name; Label *l; Bool defined; I64 use_cnt; } GotoLbl;
+typedef struct GotoLbl {
+  struct GotoLbl *next;
+  U8 *name;
+  Label *l;
+  Bool defined;
+  I64 use_cnt;
+  LintPos at;             /* tos lint: where it is, the try or catch block that is in, and the gotos before it */
+  struct Block *blk;
+  struct LintGoto *gotos;
+} GotoLbl;
 typedef struct SubSw { struct SubSw *next, *last; Label *lb_start, *lb_break; } SubSw;
 
 /* A function or top-level statement being compiled. */

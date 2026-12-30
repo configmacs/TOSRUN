@@ -12,6 +12,7 @@
 #include <sys/uio.h>
 
 #include "../tos.h"
+#include "../hc/hc.h"
 #include "kernel.h"
 
 static void say(const char *s) { (void)!write(2, s, strlen(s)); }
@@ -97,8 +98,9 @@ static void on_fault(int sig, siginfo_t *si, void *uc_) {
   if (sig == SIGSEGV && vga_fault(uc, (U64)si->si_addr)) return;
   if (sig == SIGSEGV) stk_guard_hit((U64)si->si_addr);   /* a stack overflow: a page fault below */
   CTask *t = cur_task;
-  U64 top = busy ? 0 : fault_stk(t, rsp);       /* where the task goes on */
-  if (!top && !busy && task_running()) {        /* its CTask is broken; or it ends another task */
+  const Bool ends = busy || lint_on;            /* tos lint runs no program: it is a fault of its own */
+  U64 top = ends ? 0 : fault_stk(t, rsp);       /* where the task goes on */
+  if (!top && !ends && task_running()) {        /* its CTask is broken; or it ends another task */
     if (t != task_running()) end_failed = t;
     locks_drop();                               /* tasks_mend() takes some of them */
     tasks_mend();

@@ -21,6 +21,7 @@ const char *const cmd_help[CMD_NUM] = {
         "  stop       end them\n"
         "\n"
         "HolyC files\n"
+        "  lint       check them for errors and warnings\n"
         "  extract    get out sprites, pictures and other embedded data\n"
         "\n"
         "The installed TempleOS\n"
@@ -122,6 +123,24 @@ const char *const cmd_help[CMD_NUM] = {
         "  -v, --verbose            say more\n",
     [CMD_LIST] = "usage: tos list\n",
     [CMD_STOP] = "usage: tos stop ID ... | all\n",
+    [CMD_LINT] =
+        "usage: tos lint [options] PATH ...\n"
+        "\n"
+        "Check HolyC files or folders.  Nothing is run.  Exit status: 0 no errors,\n"
+        "1 errors found, 2 usage or read error.\n"
+        "\n"
+        "      --all                check the whole TempleOS tree\n"
+        "      --tree DIR           the TempleOS tree to check against (default: the one\n"
+        "                           above PATH, else the one that comes with tos)\n"
+        "      --no-tree            check a file alone, with less context\n"
+        "      --aot                check as compiled ahead of time (#ifaot)\n"
+        "      --werror             treat warnings as errors\n"
+        "      --quiet              hide notes\n"
+        "      --disable TLnnn      turn a rule off (repeatable)\n"
+        "      --enable TLnnn       turn on a rule that is off by default (repeatable)\n"
+        "      --list-rules         list every rule\n"
+        "      --explain TLnnn      describe a rule\n"
+        "      --debug-index        also report on the boot files (for work on the linter)\n",
     [CMD_EXTRACT] =
         "usage: tos extract WHAT [options] FILE\n"
         "\n"

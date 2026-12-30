@@ -18,19 +18,21 @@ Opts opts = {.boot = 'C', .b_blks = B_BLKS, .draw = DRAW_START};
 
 static const char *const cmd_names[CMD_NUM] = {
     [CMD_RUN] = "run",         [CMD_BUILD] = "build",     [CMD_START] = "start", [CMD_SEND] = "send",       [CMD_LIST] = "list", [CMD_STOP] = "stop",
-    [CMD_EXTRACT] = "extract", [CMD_INSTALL] = "install", [CMD_RESET] = "reset", [CMD_PATCHES] = "patches", [CMD_HELP] = "help"};
+    [CMD_LINT] = "lint",       [CMD_EXTRACT] = "extract", [CMD_INSTALL] = "install", [CMD_RESET] = "reset", [CMD_PATCHES] = "patches", [CMD_HELP] = "help"};
 
 enum {
   O_CODE, O_OUTPUT, O_EMBED, O_NO_EMBED, O_MOUNT, O_BOOT, O_B_SIZE, O_ROOT, O_LIGHT, O_NO_PATCH, O_PATCH, O_SKIP_PATCH, O_VIEW, O_WINDOW,
   O_SCALE, O_HEADLESS, O_EMACS, O_WAV, O_TYPE, O_WAIT, O_SHOT, O_SCREEN, O_READ, O_SHOW, O_HIDE, O_ID, O_CPUS, O_QUIT, O_TEE, O_DUMP,
   O_VERBOSE, O_FORMAT, O_BG, O_COLOR, O_LABEL, O_LABEL_COLOR, O_LABEL_START, O_GRID, O_MARGIN, O_FRAMES, O_DELAY, O_TIME, O_RATES,
-  O_DITHER, O_HEADER, O_MAX_SIZE, O_MAX_WORK, O_MANY, O_HELP, O_VERSION
+  O_DITHER, O_HEADER, O_MAX_SIZE, O_MAX_WORK, O_MANY, O_ALL, O_TREE, O_NO_TREE, O_AOT, O_WERROR, O_QUIET, O_DISABLE, O_ENABLE, O_LIST_RULES,
+  O_EXPLAIN, O_DEBUG_INDEX, O_HELP, O_VERSION
 };
 
 #define RUN (1 << CMD_RUN)
 #define BUILD (1 << CMD_BUILD)
 #define START (1 << CMD_START)
 #define SEND (1 << CMD_SEND)
+#define LINT (1 << CMD_LINT)
 #define EXTRACT (1 << CMD_EXTRACT)
 #define SETUP (1 << CMD_INSTALL | 1 << CMD_RESET)
 #define ALL ((1 << CMD_NUM) - 1)
@@ -75,6 +77,17 @@ static const struct Opt {
     {O_TEE, 0, "tee", NULL, RUN | START},
     {O_DUMP, 0, "dump", NULL, RUN | START},
     {O_VERBOSE, 'v', "verbose", NULL, RUN | BUILD | START | SEND},
+    {O_ALL, 0, "all", NULL, LINT},
+    {O_TREE, 0, "tree", "DIR", LINT},
+    {O_NO_TREE, 0, "no-tree", NULL, LINT},
+    {O_AOT, 0, "aot", NULL, LINT},
+    {O_WERROR, 0, "werror", NULL, LINT},
+    {O_QUIET, 0, "quiet", NULL, LINT},
+    {O_DISABLE, 0, "disable", "TLnnn", LINT},
+    {O_ENABLE, 0, "enable", "TLnnn", LINT},
+    {O_LIST_RULES, 0, "list-rules", NULL, LINT},
+    {O_EXPLAIN, 0, "explain", "TLnnn", LINT},
+    {O_DEBUG_INDEX, 0, "debug-index", NULL, LINT},
     {O_FORMAT, 0, "format", "KIND", DRAWS},
     {O_SCALE, 0, "scale", "N", DRAWS},
     {O_BG, 0, "bg", "COLOR", DRAWS},
@@ -312,10 +325,21 @@ static void check_extract(void) {
   check_frames();
 }
 
+static void check_lint(void) {
+  const Lint *const l = &opts.lint;
+  if (l->no_tree && l->tree) usage_die("--no-tree and --tree don't go together");
+  if (l->no_tree && l->all) usage_die("--all is about the tree, and --no-tree does without it");
+  if (!opts.nwords && !l->all && !l->list && !l->explain) usage_die("PATH is missing");
+}
+
 /* Is the command line complete, and nothing too much? */
 static void check(void) {
   if (opts.cmd == CMD_EXTRACT) {
     check_extract();
+    return;
+  }
+  if (opts.cmd == CMD_LINT) {
+    check_lint();
     return;
   }
   const int max = opts.cmd == CMD_STOP ? INT_MAX : opts.cmd == CMD_SEND || opts.cmd == CMD_INSTALL || opts.cmd == CMD_HELP ? 1 : 0;
@@ -461,6 +485,17 @@ static void option(const struct Opt *o, const char *v) {
     case O_MAX_SIZE: d->max_size = whole(o, v, 8, 65536); break;
     case O_MAX_WORK: d->max_work = (I64)whole(o, v, 1, 2000) << 20; break;
     case O_MANY: opts.many = TRUE; break;
+    case O_ALL: opts.lint.all = TRUE; break;
+    case O_TREE: opts.lint.tree = v; break;
+    case O_NO_TREE: opts.lint.no_tree = TRUE; break;
+    case O_AOT: opts.lint.aot = TRUE; break;
+    case O_WERROR: opts.lint.werror = TRUE; break;
+    case O_QUIET: opts.lint.quiet = TRUE; break;
+    case O_DISABLE: lint_select(o->name, v, FALSE); break;
+    case O_ENABLE: lint_select(o->name, v, TRUE); break;
+    case O_LIST_RULES: opts.lint.list = TRUE; break;
+    case O_EXPLAIN: opts.lint.explain = v; break;
+    case O_DEBUG_INDEX: opts.lint.debug = TRUE; break;
   }
 }
 
@@ -562,7 +597,7 @@ void opts_parse(int argc, char **argv) {
       opts.cmd = c;
       named = TRUE;
       arg_kind[i++] = ARG_ONCE;
-      if (c == CMD_EXTRACT) host_failed = 2;   /* 1 is for: there is nothing to draw */
+      if (c == CMD_LINT || c == CMD_EXTRACT) host_failed = 2;       /* 1: errors were found; there is nothing to draw */
     }
   }
   arguments(argc, argv, i, named);

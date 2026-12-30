@@ -751,12 +751,22 @@ void pend_warns_flush(Prs *p) {
 }
 
 void assign_u0_check(Prs *p, CHashClass *dst, Node *rv) {
+  if (lint_on) {
+    if (!cls_size(fwdc(rv->cls))) lint_no_value(rv, 508, lint_op);
+    else if (!cls_size(fwdc(dst))) lint_at(lint_op, 508, "What is set here has no size: a U0");
+    return;
+  }
   if (!cls_size(fwdc(dst)) || !cls_size(fwdc(rv->cls))) pend_warn(p, "Assign U0 ", p->step_cnt);
 }
 
 static Node *mk_assign(Prs *p, I64 ic, Node *lv, Node *rv) {
   CCmpCtrl *cc = p->cc;
-  if (!node_is_lval(lv) || lv->dim || !can_set(lv->cls)) LexExcept(cc, (U8 *)"Invalid lval at ");
+  if (!node_is_lval(lv) || lv->dim || !can_set(lv->cls)) {
+    if (!lint_on) LexExcept(cc, (U8 *)"Invalid lval at ");
+    lint_at(lint_op, 502, lv->dim ? "A whole array can't be set" : node_is_lval(lv) ? "A whole class or union can't be set" :
+                                                                                       "This is a value, and nothing that can be set");
+    return lint_unknown_node(p);
+  }
   rv = node_rvalue(p, rv);
   assign_u0_check(p, lv->cls, rv);
   Node *r;
@@ -805,6 +815,7 @@ static Node *mk_assign(Prs *p, I64 ic, Node *lv, Node *rv) {
 
 static Node *mk_binop(Prs *p, I64 ic, Node *a, Node *b) {
   if (ic >= IC_ASSIGN && ic <= IC_SUB_EQU) return mk_assign(p, ic, a, b);
+  if (is_any(a->cls) || is_any(b->cls)) return lint_unknown_node(p);
   if (is_cmp_ic(ic)) return mk_cmp(p, ic, a, b);
   if (ic == IC_AND_AND || ic == IC_OR_OR || ic == IC_XOR_XOR) return mk_logic(p, ic, a, b);
   return mk_arith(p, ic, a, b);
@@ -861,6 +872,11 @@ static Node *mk_com(Prs *p, Node *n) {
 static Node *mk_deref(Prs *p, Node *n) {
   Node *v = node_rvalue(p, n);
   CHashClass *c = v->cls;
+  if (is_any(c)) return lint_unknown_node(p);
+  if (lint_on && c->ptr_stars_cnt && !cls_size(fwdc(cls_deref(c)))) {
+    lint_at(lint_op, 509, "A U0 has no value");
+    return lint_unknown_node(p);
+  }
   if (v->kind == N_ADDR && !v->a->dim && c->ptr_stars_cnt) {   /* *&x */
     Node *r = copy_node(p, v->a);
     r->paren = 0;
@@ -877,6 +893,7 @@ static Node *mk_deref(Prs *p, Node *n) {
 
 static Node *mk_addr(Prs *p, Node *n) {
   Node *r;
+  if (is_any(n->cls)) return lint_unknown_node(p);
   if (N_PREINC <= n->kind && n->kind <= N_POSTDEC) n = n->a;     /* &i++ is &i, in TempleOS, too */
   if (node_is_lval(n)) {
     if (n->kind == N_DEREF && !n->dim) {          /* &*p */
@@ -901,7 +918,10 @@ static Node *mk_addr(Prs *p, Node *n) {
 }
 
 static Node *mk_incdec(Prs *p, Node *n, I64 kind) {
-  if (!node_is_lval(n) || n->dim) return n;    /* TempleOS ignores ++ on values */
+  if (!node_is_lval(n) || n->dim) {            /* TempleOS ignores ++ on values */
+    if (lint_on) lint_at(lint_op, 510, "%s has no effect here: this is no variable", kind == N_PREINC || kind == N_POSTINC ? "++" : "--");
+    return n;
+  }
   Node *r = node_new(p, kind);
   r->a = n;
   r->cls = n->cls;
@@ -912,11 +932,48 @@ static Node *mk_incdec(Prs *p, Node *n, I64 kind) {
 
 /* ------------------------------------------------------------ postfix */
 
+/* tos lint: the member, whose name is next, of something unknown. */
+static Node *any_member(Prs *p) {
+  CCmpCtrl *cc = p->cc;
+  if (Lex(cc) != TK_IDENT) lint_throw(cc, 503, "The name of a member is missing");
+  if (cc->local_var_entry) cc->local_var_entry->use_cnt--;
+  Lex(cc);
+  return lint_unknown_node(p);
+}
+
+/* The member of c whose name is next.  NULL: tos lint has said that there is
+ * none. */
+static CMemberLst *member_of(CCmpCtrl *cc, CHashClass *c) {
+  CMemberLst *m = NULL;
+  if (Lex(cc) != TK_IDENT || !(m = MemberFind(cc->cur_str, c))) {
+    if (!lint_on) LexExcept(cc, (U8 *)"Invalid member at ");
+    lint_no_member(cc, c);
+  }
+  if (cc->local_var_entry) cc->local_var_entry->use_cnt--;
+  return m;
+}
+
 static Node *mk_member(Prs *p, Node *n, Bool arrow) {
   CCmpCtrl *cc = p->cc;
   CHashClass *c;
   Node *base;
   Bool by_ref = FALSE;
+  if (is_any(n->cls)) return any_member(p);
+  if (lint_on) {
+    if (arrow && !node_rvalue(p, n)->cls->ptr_stars_cnt) {
+      lint(506, "-> behind something that is no pointer%s", node_is_lval(n) ? ": use ." : "");
+      if (!node_is_lval(n)) return any_member(p);
+      arrow = FALSE;
+    } else if (!arrow && (n->dim || n->cls->ptr_stars_cnt)) {
+      if (n->dim) lint(504, "A . behind an array");
+      else lint(503, "A . behind a pointer: use ->");
+      if ((n->dim ? n->cls : cls_deref(n->cls))->ptr_stars_cnt) return any_member(p);
+      arrow = TRUE;
+    } else if (!arrow && !node_is_lval(n)) {
+      lint(504, "A . behind a value that is nowhere in memory");
+      return any_member(p);
+    }
+  }
   if (arrow) {
     Node *v = node_rvalue(p, n);
     c = v->cls;
@@ -936,23 +993,27 @@ static Node *mk_member(Prs *p, Node *n, Bool arrow) {
     c = n->cls;
     base = n;
   }
-  if (!(c->type & HTT_CLASS)) LexExcept(cc, (U8 *)"Invalid class at ");
-  CMemberLst *m;
-  if (Lex(cc) != TK_IDENT || !(m = MemberFind(cc->cur_str, c))) LexExcept(cc, (U8 *)"Invalid member at ");
-  if (cc->local_var_entry) cc->local_var_entry->use_cnt--;
+  if (!(c->type & HTT_CLASS) && !lint_on) LexExcept(cc, (U8 *)"Invalid class at ");
+  CMemberLst *m = member_of(cc, c);
   Lex(cc);
+  if (lint_on && !m) return lint_unknown_node(p);
   Node *r = lv_offset(p, base, m->offset, m->member_class, m->dim.next);
   if (by_ref && !r->by_ref) r->by_ref = m->offset ? 2 : 1;
   if (m->flags & MLF_FUN) r->fsig = (CHashFun *)cls_base((CHashClass *)m->fun_ptr);
   return r;
 }
 
-static Node *mk_index(Prs *p, Node *n) {
+static Node *index_of(Prs *p, Node *n) {
   CCmpCtrl *cc = p->cc;
+  if (lint_on && !n->dim && !is_any(n->cls) && !fwdc(node_rvalue(p, n)->cls)->ptr_stars_cnt) {
+    lint(505, "[ ] behind something that is neither an array nor a pointer");
+    n = lint_unknown_node(p);
+  }
   Lex(cc);   /* skip [ */
   Node *idx = conv_to(p, prs_expr(p), ht_i64);
   if (cc->token != ']') LexExcept(cc, (U8 *)"Missing ']' at ");
   Lex(cc);
+  if (is_any(n->cls)) return lint_unknown_node(p);
   if (n->dim) {
     CHashClass *elem = n->cls;
     I64 stride = n->dim->total_cnt * cls_size(elem);
@@ -996,10 +1057,46 @@ static Node *mk_index(Prs *p, Node *n) {
   return r;
 }
 
+static Node *mk_index(Prs *p, Node *n) {
+  Node *r = index_of(p, n);
+  r->fsig = n->fsig;             /* one of several pointers to functions */
+  return r;
+}
+
+/* tos lint: so many expressions, up to the ) that ends them: the arguments
+ * of what is unknown. */
+static I64 any_args(Prs *p) {
+  CCmpCtrl *cc = p->cc;
+  I64 n = 0;
+  while (cc->token && cc->token != ')') {
+    if (cc->token != ',') {
+      n++;
+      prs_expr(p);
+    }
+    if (cc->token == ',') Lex(cc);
+    else if (cc->token != ')') lint_throw(cc, 402, "',' or ')' is missing");
+  }
+  Lex(cc);
+  return n;
+}
+
 static Node *prs_typecast(Prs *p, Node *n) {
   CCmpCtrl *cc = p->cc;
-  if (Lex(cc) != TK_IDENT) LexExcept(cc, (U8 *)"Invalid class at ");
-  CHashClass *tmpc = (CHashClass *)cc->hash_entry;
+  if (Lex(cc) != TK_IDENT && !lint_on) LexExcept(cc, (U8 *)"Invalid class at ");
+  CHashClass *tmpc = cc->token == TK_IDENT ? (CHashClass *)cc->hash_entry : NULL;
+  if (lint_on && (!tmpc || !(tmpc->type & (HTT_CLASS | HTT_INTERNAL_TYPE)))) {
+    if (is_any(n->cls)) {
+      any_args(p);
+      return lint_unknown_node(p);
+    }
+    const I64 next = lint_peek(cc);
+    if (cc->token != TK_IDENT || tmpc || cc->local_var_entry || (next != ')' && next != '*')) {
+      lint(421, "This isn't a function, so there has to be a type in the ( ): a typecast");
+      any_args(p);
+      return lint_unknown_node(p);
+    }
+    tmpc = lint_type(cc);
+  }
   Lex(cc);
   I64 mode = PRS0_TYPECAST | PRS1_NULL;
   CHashFun *fun_ptr = NULL;
@@ -1054,7 +1151,13 @@ static Node *prs_unary(Prs *p);
 typedef struct ExpCtx {
   I64 max_prec, left_prec, paren_prec, unary_pre_prec, unary_post_prec;
   Bool term_done;       /* the current term has been checked */
+  LintPos paren_at;     /* tos lint: where those parentheses begin */
 } ExpCtx;
+
+static void paren_warn(Prs *p) {
+  if (!lint_on) ParenWarning(p->cc);
+  else if (Bt(&p->cc->opts, OPTf_WARN_PAREN)) lint_at(p->ec->paren_at, 427, "These parentheses change nothing");
+}
 
 static void ec_term_start(Prs *p) {     /* PE_UNARY_TERM1 */
   ExpCtx *ec = p->ec;
@@ -1081,10 +1184,10 @@ static void ec_term_end(Prs *p) {       /* PE_CHECK_BINARY_OPS1 */
   ec->term_done = TRUE;
   if (ec->paren_prec) {
     if (ec->unary_pre_prec || ec->unary_post_prec) {
-      if (ec->paren_prec <= ec->unary_pre_prec && !ec->unary_post_prec) ParenWarning(p->cc);
+      if (ec->paren_prec <= ec->unary_pre_prec && !ec->unary_post_prec) paren_warn(p);
       ec->paren_prec = PREC_NULL;
     } else if (ec->paren_prec <= PREC_UNARY_PRE + ASSOC_MASK)
-      ParenWarning(p->cc);
+      paren_warn(p);
   }
 }
 
@@ -1095,7 +1198,7 @@ static void ec_binop(Prs *p, I64 op) {  /* PE_DO_BINARY_OP, the operator skipped
   if (pp > PREC_UNARY_PRE + ASSOC_MASK &&
       (pp & ~ASSOC_MASK) < (ec->left_prec & ~ASSOC_MASK) + (pp & ASSOCF_RIGHT) &&
       (pp & ~ASSOC_MASK) < (op & ~ASSOC_MASK) + !(pp & ASSOCF_RIGHT))
-    ParenWarning(p->cc);
+    paren_warn(p);
   if (op > ec->max_prec) ec->max_prec = op;
   ec->left_prec = op;
 }
@@ -1106,7 +1209,7 @@ static void ec_end(Prs *p) {            /* PE_POP_ALL1 */
   I64 pp = ec->paren_prec;
   if (pp > PREC_UNARY_PRE + ASSOC_MASK &&
       (pp & ~ASSOC_MASK) <= (ec->left_prec & ~ASSOC_MASK) - (pp & ASSOCF_LEFT) - (ec->left_prec & ASSOCF_LEFT))
-    ParenWarning(p->cc);
+    paren_warn(p);
 }
 
 /* Postfix modifiers: member, index, call through a pointer, typecast,
@@ -1139,11 +1242,13 @@ static Node *prs_postfix(Prs *p, Node *n) {
         continue;
       case TK_PLUS_PLUS:
         ec_postfix(p, PREC_UNARY_POST);
+        if (lint_on) lint_op = lint_pos;
         Lex(cc);
         n = mk_incdec(p, n, N_POSTINC);
         goto done;
       case TK_MINUS_MINUS:
         ec_postfix(p, PREC_UNARY_POST);
+        if (lint_on) lint_op = lint_pos;
         Lex(cc);
         n = mk_incdec(p, n, N_POSTDEC);
         goto done;
@@ -1154,6 +1259,7 @@ done:
   if (p->pend_pre) {
     I64 d = p->pend_pre;
     p->pend_pre = 0;
+    if (lint_on) lint_op = lint_pre;
     n = mk_incdec(p, n, d > 0 ? N_PREINC : N_PREDEC);
   }
   return n;
@@ -1173,12 +1279,15 @@ static Node *export_node(Prs *p, CHashExport *ex) {
     u->next = cc->asm_undef_hash;
     cc->asm_undef_hash = u;
     cc->flags |= ex->type & HTF_LOCAL ? CCF_UNRESOLVED | CCF_LOCAL : CCF_UNRESOLVED;
+    if (lint_on) return num_node(p, 0, ht_types[RT_PTR]);         /* asm.c, LintOp */
     Node *n = node_new(p, N_DEREF);
     n->a = num_node(p, (I64)&ex->val, ht_types[RT_PTR]);
     n->cls = ht_types[RT_PTR];
     return n;
   }
   if (ex->type & HTF_IMM) cc->abs_cnts.c_addres++;
+  if (lint_on && cc->flags & CCF_ASM_EXPRESSIONS) return num_node(p, ex->val, ht_types[RT_PTR]);
+  if (lint_on && !(ex->type & HTF_IMM)) return addr_node(p, ex->val, ht_types[RT_PTR]);
   return obj_is_address(ex->val) ? addr_node(p, ex->val, ht_types[RT_PTR]) : num_node(p, ex->val, ht_types[RT_PTR]);
 }
 
@@ -1225,16 +1334,25 @@ static Node *prs_sizeof(Prs *p) {
   CHashClass *c;
   CMemberLst *m;
   I64 i;
-  if (cc->token != TK_IDENT) LexExcept(cc, (U8 *)"Invalid class at ");
+  if (cc->token != TK_IDENT) ERR(cc, 512, "sizeof() needs the name of a type or of a variable");
   if ((m = cc->local_var_entry)) {
     c = m->member_class;
     i = c->size * m->dim.total_cnt;
     if (Lex(cc) == '.') goto member;
   } else {
     c = (CHashClass *)cc->hash_entry;
-    if (!c || !(c->type & (HTT_CLASS | HTT_INTERNAL_TYPE | HTT_GLBL_VAR | HTT_FUN | HTT_EXPORT_SYS_SYM)))
-      LexExcept(cc, (U8 *)"Invalid class at ");
-    if (c->type & (HTT_FUN | HTT_EXPORT_SYS_SYM)) {
+    if (!c || !(c->type & (HTT_CLASS | HTT_INTERNAL_TYPE | HTT_GLBL_VAR | HTT_FUN | HTT_EXPORT_SYS_SYM))) {
+      if (!lint_on) LexExcept(cc, (U8 *)"Invalid class at ");
+      if (c) lint(512, "sizeof() needs the name of a type or of a variable");
+      else lint_name_unknown(cc);
+      goto unknown;
+    }
+    if (lint_on && c->type & (HTT_FUN | HTT_EXPORT_SYS_SYM)) {
+    unknown:
+      do Lex(cc);
+      while (cc->token == '.' || cc->token == TK_IDENT || cc->token == '*');
+      return lint_unknown_node(p);
+    } else if (c->type & (HTT_FUN | HTT_EXPORT_SYS_SYM)) {
       CDbgInfo *d = ((CHashFun *)c)->dbg_info;
       if (!d) LexExcept(cc, (U8 *)"Size not defined at ");
       i = (I64)d->body[d->max_line + 1 - d->min_line] - (I64)d->body[0];
@@ -1243,11 +1361,10 @@ static Node *prs_sizeof(Prs *p) {
       i = c->size;
       while (Lex(cc) == '.') {
       member:
-        if (!(c->type & (HTT_CLASS | HTT_GLBL_VAR))) LexExcept(cc, (U8 *)"Invalid class at ");
+        if (!(c->type & (HTT_CLASS | HTT_GLBL_VAR)) && !lint_on) LexExcept(cc, (U8 *)"Invalid class at ");
         else if (c->type & HTT_GLBL_VAR)
           c = ((CHashGlblVar *)c)->var_class;
-        if (Lex(cc) != TK_IDENT || !(m = MemberFind(cc->cur_str, c))) LexExcept(cc, (U8 *)"Invalid member at ");
-        if (cc->local_var_entry) cc->local_var_entry->use_cnt--;
+        if (!(m = member_of(cc, c))) goto unknown;
         c = m->member_class;
         i = c->size * m->dim.total_cnt;
       }
@@ -1265,19 +1382,28 @@ static Node *prs_offset_of(Prs *p) {
   CCmpCtrl *cc = p->cc;
   CHashClass *c;
   CMemberLst *m;
-  if (cc->token != TK_IDENT) LexExcept(cc, (U8 *)"Invalid class at ");
+  if (cc->token != TK_IDENT) ERR(cc, 511, "offset() needs a class and a member of it");
   if ((m = cc->local_var_entry))
     c = m->member_class;
   else {
     c = (CHashClass *)cc->hash_entry;
-    if (!c || !(c->type & (HTT_CLASS | HTT_GLBL_VAR))) LexExcept(cc, (U8 *)"Invalid class at ");
+    if (!c || !(c->type & (HTT_CLASS | HTT_GLBL_VAR))) {
+      if (!lint_on) LexExcept(cc, (U8 *)"Invalid class at ");
+      if (c) lint(511, "offset() needs a class and a member of it");
+      else lint_name_unknown(cc);
+      goto unknown;
+    }
     if (c->type & HTT_GLBL_VAR) c = ((CHashGlblVar *)c)->var_class;
   }
-  if (Lex(cc) != '.') LexExcept(cc, (U8 *)"Expecting '.' at ");
+  if (Lex(cc) != '.') ERR(cc, 511, "Expecting '.' at ");
   I64 i = 0;
   do {
-    if (Lex(cc) != TK_IDENT || !(m = MemberFind(cc->cur_str, c))) LexExcept(cc, (U8 *)"Invalid member at ");
-    if (cc->local_var_entry) cc->local_var_entry->use_cnt--;
+    if (!(m = member_of(cc, c))) {
+    unknown:
+      do Lex(cc);
+      while (cc->token == '.' || cc->token == TK_IDENT);
+      return lint_unknown_node(p);
+    }
     i += m->offset;
     c = m->member_class;
   } while (Lex(cc) == '.');
@@ -1317,6 +1443,12 @@ static Node *prs_primary(Prs *p, Bool *_plain) {
       n->cls = ht_ptr_u8;
       Free(s);
       cc->flags |= CCF_HAS_MISC_DATA;
+      while (lint_on && cc->token == TK_IDENT && !cc->hash_entry && !cc->local_var_entry) {    /* "a" NAME "b" */
+        lint_name_unknown(cc);
+        if (Lex(cc) == TK_STR) Free(LexExtStr(cc, NULL, TRUE));
+        n = lint_unknown_node(p);
+        n->cls = ht_ptr_u8;
+      }
       return n;
     }
     case TK_INS_BIN:
@@ -1339,12 +1471,38 @@ static Node *prs_primary(Prs *p, Bool *_plain) {
       Lex(cc);
       return n;
     case '(': {
-      if (Lex(cc) == TK_IDENT && cc->hash_entry && cc->hash_entry->type & (HTT_CLASS | HTT_INTERNAL_TYPE))
+      LintPos at;
+      if (lint_on) at = lint_pos;
+      Lex(cc);
+      if (lint_on && lint_is_cast(cc)) {             /* (U8 *)x: read as x(U8 *) */
+        CHashClass *c = (CHashClass *)cc->hash_entry;
+        lint(420, "A typecast comes behind what it is for: x(%s), not (%s)x", cc->cur_str, cc->cur_str);
+        if (!c) c = lint_type(cc);
+        Lex(cc);
+        I64 mode = PRS0_TYPECAST | PRS1_NULL;
+        CHashFun *fun_ptr = NULL;
+        CArrayDim dim;
+        c = prs_type(p, &c, &mode, NULL, NULL, &fun_ptr, NULL, &dim, 0);
+        if (cc->token != ')') LexExcept(cc, (U8 *)"Missing ')' at ");
+        if (Lex(cc) != ';' && cc->token != ')') prs_unary(p);
+        n = lint_unknown_node(p);
+        n->cls = c;
+        return n;
+      }
+      if (cc->token == TK_IDENT && cc->hash_entry && cc->hash_entry->type & (HTT_CLASS | HTT_INTERNAL_TYPE) && !lint_on)
         LexExcept(cc, (U8 *)"Use TempleOS postfix typecasting at ");
-      Bool paren_warn = !(cc->lex_include_stk->flags & LFSF_DEFINE);   /* not a #define's */
+      Bool has_warn = !(cc->lex_include_stk->flags & LFSF_DEFINE);     /* not a #define's */
       I64 paren_prec = PREC_NULL;
       n = prs_expr2(p, &paren_prec, FALSE);
-      if (p->ec) p->ec->paren_prec = paren_warn ? paren_prec : PREC_NULL;
+      if (p->ec) p->ec->paren_prec = has_warn ? paren_prec : PREC_NULL;
+      if (lint_on) {
+        if (p->ec) p->ec->paren_at = at;
+        if (cc->token == ',') {
+          lint(422, "HolyC has no comma operator");
+          any_args(p);
+          return lint_unknown_node(p);
+        }
+      }
       if (cc->token != ')') LexExcept(cc, (U8 *)"Missing ')' at ");
       Lex(cc);
       n = copy_node(p, n);
@@ -1374,6 +1532,11 @@ static Node *prs_primary(Prs *p, Bool *_plain) {
       }
       CHash *h = (CHash *)cc->hash_entry;
       if (!h) {
+        if (lint_on && !(cc->flags & CCF_ASM_EXPRESSIONS)) {
+          lint_name_unknown(cc);
+          if (Lex(cc) == TK_STR) return prs_primary(p, _plain);         /* NAME "abc" */
+          return lint_unknown_node(p);
+        }
         if (!(cc->flags & CCF_ASM_EXPRESSIONS)) LexExcept(cc, (U8 *)"Invalid lval at ");
         h = (CHash *)new_sys_sym(p);
       }
@@ -1384,6 +1547,7 @@ static Node *prs_primary(Prs *p, Bool *_plain) {
           Lex(cc);
           return n;
         case HTt_FUN:
+          if (lint_on) lint_fun_at = lint_pos;
           Lex(cc);
           return prs_call(p, (CHashFun *)h, NULL);
         case HTt_GLBL_VAR:
@@ -1430,6 +1594,7 @@ static Node *prs_bin(Prs *p, I64 limit);
  * nothing else (PE_MAYBE_MODIFIERS): 3++ and "abc"[1] are errors. */
 static Node *prs_plain(Prs *p, Node *n) {
   if (p->cc->token == '(') return prs_postfix(p, n);
+  if (lint_on && p->pend_pre) lint_at(lint_pre, 510, "%s has no effect here: this is no variable", p->pend_pre > 0 ? "++" : "--");
   p->pend_pre = 0;
   return n;
 }
@@ -1458,12 +1623,18 @@ static Node *prs_unary(Prs *p) {
         n = mk_arith(p, IC_POWER, n, prs_bin(p, PREC_EXP));
       }
       return mk_neg(p, n);
-    case '*':
+    case '*': {
+      LintPos at;
+      if (lint_on) at = lint_pos;
       ec_prefix(p);
       Lex(cc);
       n = prs_unary(p);
-      if (n->fsig) return n;     /* (*fun_ptr)(...) calls it */
-      return mk_deref(p, n);
+      if (n->fsig && !n->dim && n->cls->ptr_stars_cnt < 2) return n;     /* (*fun_ptr)(...) calls it */
+      if (lint_on) lint_op = at;
+      Node *r = mk_deref(p, n);
+      r->fsig = n->fsig;
+      return r;
+    }
     case '&':
       ec_prefix(p);
       if (Lex(cc) == TK_IDENT) {
@@ -1478,7 +1649,8 @@ static Node *prs_unary(Prs *p) {
         if (h && !m) {
           if (h->type & HTT_FUN && !Bt(&((CHashFun *)h)->flags, Ff_INTERNAL)) {
             CHashFun *f = (CHashFun *)h;
-            if (Bt(&f->flags, Cf_EXTERN)) {
+            if (lint_on && MODULE(cc) && cc->flags & CCF_ASM_EXPRESSIONS) n = num_node(p, 0, ht_types[RT_PTR]);   /* it may be extern there */
+            else if (Bt(&f->flags, Cf_EXTERN)) {
               cc->abs_cnts.externs++;
               n = node_new(p, N_FUNADDR);
               n->fun = f;
@@ -1513,6 +1685,7 @@ static Node *prs_unary(Prs *p) {
     case TK_MINUS_MINUS:
       ec_prefix(p);
       p->pend_pre = cc->token == TK_PLUS_PLUS ? 1 : -1;
+      if (lint_on) lint_pre = lint_pos;
       Lex(cc);
       return prs_unary(p);
   }
@@ -1535,9 +1708,12 @@ static Node *prs_bin(Prs *p, I64 limit) {
     if (!bo.prec) break;
     I64 pr = bo.prec & ~ASSOC_MASK;
     if (pr > limit || (pr == limit && !(bo.prec & ASSOCF_RIGHT))) break;
+    LintPos at;
+    if (lint_on) at = lint_pos;
     Lex(cc);
     ec_binop(p, bo.prec);
     Node *rhs = prs_bin(p, pr);
+    if (lint_on) lint_op = at;
     lhs = mk_binop(p, bo.ic, lhs, rhs);
   }
   return lhs;
@@ -1547,6 +1723,8 @@ Node *prs_expr2(Prs *p, I64 *_max_prec, Bool end_exp) {
   binops_init();
   I64 saved = p->pend_pre;
   ExpCtx ec = {.left_prec = PREC_MAX}, *saved_ec = p->ec;
+  LintPos at;
+  if (lint_on) at = lint_pos;
   p->pend_pre = 0;
   p->ec = &ec;
   Node *n = prs_bin(p, PREC_MAX);
@@ -1554,7 +1732,19 @@ Node *prs_expr2(Prs *p, I64 *_max_prec, Bool end_exp) {
   p->ec = saved_ec;
   p->pend_pre = saved;
   if (_max_prec) *_max_prec = ec.max_prec;
-  if (!end_exp && n->cls == ht_u0) LexWarn(p->cc, (U8 *)"U0 Expression ");
+  if (!end_exp && n->cls == ht_u0) {
+    if (lint_on) lint_no_value(n, 507, at);
+    else LexWarn(p->cc, (U8 *)"U0 Expression ");
+  }
+  if (lint_on && p->cc->token == '?') {        /* a ? b : c */
+    lint(415, "HolyC has no ?: operator: use if and else");
+    Lex(p->cc);
+    prs_expr(p);
+    if (p->cc->token != ':') lint_throw(p->cc, 499, "The ':' of a ?: is missing");
+    Lex(p->cc);
+    prs_expr(p);
+    return lint_unknown_node(p);
+  }
   return n;
 }
 
@@ -1562,22 +1752,52 @@ Node *prs_expr(Prs *p) { return prs_expr2(p, NULL, FALSE); }
 
 /* ------------------------------------------------------------ calls */
 
+/* tos lint: F, whose name was at at, and what comes behind it.  Can the call
+ * be read as usual? */
+static Node *lint_call(Prs *p, CHashFun *f, LintPos at) {
+  CCmpCtrl *cc = p->cc;
+  Node *n = NULL;
+  if (f->flags & LINT_ARGS_UNKNOWN) {          /* there was an error in them */
+    n = lint_unknown_node(p);
+    if (f->return_class) n->cls = f->return_class;
+    if (cc->token == '(') {
+      Lex(cc);
+      any_args(p);
+    }
+  } else if (cc->token != '(' && !lint_starts_exp(cc)) {
+    CMemberLst *m = f->member_lst_and_root;
+    I64 i = f->arg_cnt;
+    while (i > 0 && m->flags & MLF_DFT_AVAILABLE) i--, m = m->next;
+    if (i <= 0) return NULL;
+    lint_at(at, 603, "'%s' needs ( ) here: its argument '%s' has no default", f->str ? (char *)f->str : "This function", m->str);
+    n = lint_unknown_node(p);
+    if (f->return_class) n->cls = f->return_class;
+  }
+  return n;
+}
+
 Node *prs_call(Prs *p, CHashFun *f, Node *fp) {
   CCmpCtrl *cc = p->cc;
-  Bool is_print = FALSE, needs_paren, first = TRUE;
+  Bool is_print = FALSE, needs_paren, first = TRUE, missing = FALSE;
+  LintPos at;
+  if (lint_on) at = f ? lint_fun_at : lint_pos;
   if (!f && !fp) {                       /* "fmt",args; or 'c'; */
     if (cc->token == TK_CHAR_CONST) {
       if (!(f = (CHashFun *)HashFind((U8 *)"PutChars", cc->htc.hash_table_lst, HTT_FUN, 1)))
-        LexExcept(cc, (U8 *)"Missing header for Print() and PutChars() at ");
+        ERR(cc, 604, "Missing header for Print() and PutChars() at ");
       if (!cc->cur_i64) Lex(cc);
     } else {
       if (!(f = (CHashFun *)HashFind((U8 *)"Print", cc->htc.hash_table_lst, HTT_FUN, 1)))
-        LexExcept(cc, (U8 *)"Missing header for Print() and PutChars() at ");
+        ERR(cc, 604, "Missing header for Print() and PutChars() at ");
       if (!cc->cur_str || !*cc->cur_str) Lex(cc);
       is_print = TRUE;
     }
   } else if (fp)
     f = fp->fsig;
+  if (lint_on && !is_print) {
+    Node *n = lint_call(p, f, at);
+    if (n) return n;
+  }
   Node *call = node_new(p, Bt(&f->flags, Ff_INTERNAL) ? N_INTRIN : N_CALL);
   if (call->kind == N_INTRIN) {
     call->op = (I32)(I64)f->exe_addr;
@@ -1608,8 +1828,15 @@ Node *prs_call(Prs *p, CHashFun *f, Node *fp) {
         else if (cc->token != ';') LexExcept(cc, (U8 *)"Expecting ',' at ");
       } else if (needs_paren) {
         if (cc->token == ',') Lex(cc);
-        else if (cc->token != ')') LexExcept(cc, (U8 *)"Expecting ',' at ");
+        else if (cc->token != ')') ERR(cc, 402, "Expecting ',' at ");
       }
+    }
+    if (lint_on && needs_paren && !(m->flags & MLF_DFT_AVAILABLE) && (cc->token == ')' || cc->token == ',')) {
+      if (!missing) lint(602, "Argument %ld of '%s' is missing: '%s'", (long)n + 1, f->str ? (char *)f->str : "the function", m->str);
+      missing = TRUE;
+      args[n++] = lint_unknown_node(p);
+      first = FALSE;
+      continue;
     }
     Node *a;
     if (m->flags & MLF_DFT_AVAILABLE && (cc->token == ')' || cc->token == ',' || !needs_paren)) {
@@ -1663,7 +1890,7 @@ Node *prs_call(Prs *p, CHashFun *f, Node *fp) {
       do {
         if (!first) {
           if (cc->token == ',') Lex(cc);
-          else LexExcept(cc, (U8 *)"Expecting ',' at ");
+          else ERR(cc, is_print ? 401 : 402, is_print ? "',' or ';' is missing" : "',' or ')' is missing");
         }
         if (n == cap) {
           Node **na = palloc(p, cap * 2 * sizeof(Node *));
@@ -1677,12 +1904,16 @@ Node *prs_call(Prs *p, CHashFun *f, Node *fp) {
     }
   }
   if (needs_paren) {
-    if (cc->token == ')') Lex(cc);
+    if (lint_on && cc->token && cc->token != ')' && (cc->token == ',' || !n)) {
+      if (!missing) lint_too_many(f);
+      any_args(p);
+    } else if (cc->token == ')') Lex(cc);
     else LexExcept(cc, (U8 *)"Missing ')' at ");
   }
   call->args = args;
   call->nargs = (I32)n;
-  if (call->kind == N_INTRIN) {
+  if (lint_on) lint_called(p, f, call, at);
+  else if (call->kind == N_INTRIN) {
     if (n < intrin_args(call->op)) LexExcept(cc, (U8 *)"Too few args for an _intern at ");
     if (!intrin_known(call->op) && !intrin_helper(call->op)) LexExcept(cc, (U8 *)"Intrinsic not supported ");
   }

@@ -152,6 +152,10 @@ static void scan(Scan *s, Node *n) {
 }
 
 static void warn_var(CHashFun *fun, CCmpCtrl *cc, const char *what, CMemberLst *m) {
+  if (lint_on) {
+    lint_reg_var(what, m);
+    return;
+  }
   CLexFile *f = cc->lex_include_stk;
   char fmt[100];
   snprintf(fmt, sizeof fmt, "%s\n $LK,\"FL:%%s,%%d\"$ '%%s' in '%%s'\n", what);

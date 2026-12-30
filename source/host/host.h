@@ -174,6 +174,20 @@ void background_ready(void);
 void background_log_cut(void);
 int client_main(void);
 
+/* lint.c: tos lint */
+typedef struct Lint {
+  const char *tree, *explain;
+  Bool all, no_tree, aot, werror, quiet, list, debug;
+} Lint;
+int lint_main(void);
+void lint_select(const char *opt, const char *rule, Bool on);
+extern char *host_over;            /* kernel/file.c: a folder laid over C:, or NULL */
+
+/* main.c: the start of a TempleOS */
+void compiler_init(void);
+void adam_task_create(void);
+void adam_run(void (*fn)(void));
+
 /* extract.c: tos extract; Draw is how it draws a picture */
 typedef struct Draw {
   const char *format, *label;      /* format: NULL for a PNG, or a GIF if there are more frames */
@@ -186,7 +200,7 @@ int extract_main(void);
 
 /* opts.c: the command line; help.c: the text of tos help for each command */
 enum {
-  CMD_RUN, CMD_BUILD, CMD_START, CMD_SEND, CMD_LIST, CMD_STOP, CMD_EXTRACT, CMD_INSTALL, CMD_RESET, CMD_PATCHES, CMD_HELP, CMD_NUM
+  CMD_RUN, CMD_BUILD, CMD_START, CMD_SEND, CMD_LIST, CMD_STOP, CMD_LINT, CMD_EXTRACT, CMD_INSTALL, CMD_RESET, CMD_PATCHES, CMD_HELP, CMD_NUM
 };
 extern const char *const cmd_help[CMD_NUM];
 enum { STEP_TYPE, STEP_WAIT, STEP_SHOT, STEP_SCREEN, STEP_READ, STEP_VIEW, STEP_WINDOW, STEP_SHOW, STEP_HIDE, STEP_FRONT };
@@ -207,6 +221,7 @@ typedef struct Opts {
   char *mounts[26];                /* tos send: for the next free drives there */
   Step steps[256];
   Prog progs[256];
+  Lint lint;
   Draw draw;
 } Opts;
 extern Opts opts;

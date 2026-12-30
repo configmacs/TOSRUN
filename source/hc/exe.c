@@ -425,6 +425,8 @@ static I64 address_of(Node *n) {
   }
 }
 
+I64 lint_result;                   /* tos lint: the value of the last expression */
+
 /* The code of an expression.  One that is just a number needs none, if the
  * caller has a place for it: NULL. */
 static U8 *exp_code(CCmpCtrl *cc, I64 *_type, I64 *_num) {
@@ -433,9 +435,11 @@ static U8 *exp_code(CCmpCtrl *cc, I64 *_type, I64 *_num) {
   prs_init_prs(&p, cc, NULL);
   KTRY {
     Node *n = node_rvalue(&p, prs_expr(&p));
-    regs_choose_now(&p);
+    if (!lint_on) regs_choose_now(&p);
+    if (lint_on) _num = NULL;
     const Bool num = _num && ((n->kind == N_NUM && !n->is_addr) || n->kind == N_FNUM);
     if (num) *_num = n->kind == N_NUM ? n->ival : f2i(n->fval);
+    else if (lint_on) lint_result = lint_value(n);
     else gen_value(&p, n);
     if (_type) *_type = result_type(n);
     last_exp_var = (ExpVar){0};
@@ -446,7 +450,7 @@ static U8 *exp_code(CCmpCtrl *cc, I64 *_type, I64 *_num) {
     else if (n->kind == N_NUM && n->is_addr)
       last_exp_var = (ExpVar){n->base, n->ival, NULL, 0};
     if (obj_on) last_exp_var.of = address_of(n);
-    if (!num) {
+    if (!num && !lint_on) {
       I64 size;
       gen_end(&p);
       res = prs_code_finish(&p, &size);
@@ -465,6 +469,7 @@ U8 *LexExpression2Bin(CCmpCtrl *cc, I64 *_type) { return exp_code(cc, _type, NUL
 static I64 exp_value(CCmpCtrl *cc, I64 *_type) {
   I64 r = 0;
   U8 *code = exp_code(cc, _type, &r);
+  if (lint_on) return lint_result;
   if (!code) return r;
   if (obj_on) obj_ready(cc, code_obj);
   r = hc_call_code(code);
@@ -495,7 +500,7 @@ U8 *LexStmt2Bin(CCmpCtrl *cc, I64 *_type, I64 cmp_flags) {
   prs_init_prs(&p, cc, NULL);
   KTRY {
     prs_stmt(&p, 0, NULL, cmp_flags);
-    if (p.has_code) {
+    if (p.has_code && !lint_on) {
       regs_choose(&p);
       if (_type && p.last_expr) *_type = result_type(p.last_expr);
       gen_end(&p);
@@ -716,14 +721,19 @@ void prs_stream_blk(CCmpCtrl *cc) {
       Fs->hash_table;
   cc->flags = (cc->flags & ~(CCF_ASM_EXPRESSIONS | CCF_AOT_COMPILE)) | CCF_EXE_BLK;
   if (obj_on) obj_exe_add(1);
+  struct LintExe around;
+  if (lint_on) lint_exe_begin(&around);
   KTRY {
     if (cc->token == '{')
       Lex(cc);
+    else if (lint_on)
+      lint_throw(cc, 499, "Expecting '{' at ");
     else
       LexExcept(cc, (U8 *)"Missing '}' at ");
     while (cc->token && cc->token != '}') ExeCmdLine(cc);
   } KCATCH {
     if (obj_on) obj_exe_add(-1);
+    if (lint_on) Free(lint_exe_end(&around));
     memcpy(&cc->htc, htc, sizeof(CLexHashTableContext));
     Free(htc);
     QueRem(tmpe);
@@ -738,9 +748,12 @@ void prs_stream_blk(CCmpCtrl *cc) {
   Free(htc);
   QueRem(tmpe);
   stream.body = NULL;
-  if (*tmpe->body)
+  U8 *made = lint_on ? lint_exe_end(&around) : NULL;
+  if (made) renew(&tmpe->body, made);
+  if (*tmpe->body) {
     LexIncludeStr(cc, (U8 *)"StreamBlk", tmpe->body, FALSE);
-  else
+    if (lint_on) cc->lex_include_stk->flags |= LFSF_FROM_EXE;
+  } else
     Free(tmpe->body);
   Free(tmpe);
   Lex(cc);   /* skip '}' */

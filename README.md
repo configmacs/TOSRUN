@@ -13,6 +13,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 - **Your files:** Linux folders are drives, beside RAM disks and TempleOS's `.ISO.C` files.
 - **All CPUs:** each TempleOS CPU is a thread.
 - **For scripts:** run without a window, type keys, take screenshots, and control a TOS in the background.
+- **A linter:** `tos lint` finds errors in HolyC files with the compiler itself, and doesn't stop at the first.
 - **Its pictures:** `tos extract` makes PNGs and GIFs of the sprites in TempleOS's documents and sources.
 
 ## Contents
@@ -21,6 +22,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 - [Build](#build)
 - [Usage](#usage)
 - [Drives](#drives)
+- [Checking HolyC files](#checking-holyc-files)
 - [Sprites and pictures](#sprites-and-pictures)
 - [The full and the light TempleOS](#the-full-and-the-light-templeos)
 - [Patches](#patches)
@@ -74,6 +76,7 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 | `send`    | sends code, files, keys and other steps to one that runs              |
 | `list`    | shows those that run                                                  |
 | `stop`    | ends them                                                             |
+| `lint`    | [checks HolyC files](#checking-holyc-files) for errors and warnings   |
 | `extract` | gets [sprites, pictures](#sprites-and-pictures) and other data out of files |
 | `install` | installs TempleOS in a folder, or as C: if there is none              |
 | `reset`   | installs C: again and keeps the old one                               |
@@ -122,6 +125,29 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 - B: is empty after `Reboot`. In TempleOS it often still has its files.
 - What can't be a disk ends in an error or in the exception 'Drv', where TempleOS goes on with it: an address without memory, a boot block that says the disk is larger than it is, a broken directory.
 - When there is no room for a larger directory or for a new file's entry, nothing changes. In TempleOS the disk is damaged then.
+
+## Checking HolyC files
+
+`tos lint` looks for errors and warnings in HolyC files. It is TOS's compiler: it reads the files as TempleOS would, but makes no code, runs nothing, and goes on after an error.
+
+```sh
+tos lint Game.HC            # a file
+tos lint src                # all HolyC files in a folder: .HC, .HH and .PRJ, also as .Z
+tos lint --all              # TempleOS's own 512 files, in 2 seconds
+tos lint --explain TL418    # what a rule is about; --list-rules shows all of them
+```
+
+```text
+Game.HC:12:7: warning: 'old_x' is never used [TL317 unused-var]
+```
+
+- **An error** is where the compiler would stop, or the program would surely fail. **A warning** is something that compiles, but is probably not meant. **A note** says what could not be checked.
+- **What it knows** is all that TempleOS has compiled when it is up, from `C:/StartOS.HC` on. It takes that from the TempleOS that comes with TOS, or from the one that the file is in, or from `--tree DIR`. With `--no-tree` it knows HolyC, but not the names of TempleOS: a name that the file does not define is then a note, and no error.
+- **A part of a program** is checked as such: if other files in its folder or above `#include` it, these are read first. Findings are shown for the files you name.
+- **Text that `#exe {StreamPrint(...)}` makes** is checked if it can be told without running anything. If not, there is a note, and names that may come from there are no errors.
+- **Compiled ahead of time:** `.PRJ` files, and others with `--aot`, are checked as `Cmp()` would compile them: they know nothing of the running system but what they include.
+- **Rules** have a number and a name: `--disable unused-var` is `--disable TL317`. A few are off until you `--enable` them. `Option(OPTf_WARN_PAREN,ON);` in a source turns on that one, as in TempleOS.
+- **Exit status:** 0, or 1 if there are errors, or 2 if something can't be read or the command is wrong.
 
 ## Sprites and pictures
 
@@ -228,8 +254,9 @@ The tests need Python 3.
 
 | Command                             | What it tests                                                 |
 |-------------------------------------|---------------------------------------------------------------|
-| `python3 tests/run.py -j 6`         | the HolyC tests: 132                                          |
+| `python3 tests/run.py -j 6`         | the HolyC tests: 135                                          |
 | `python3 tests/cli.py -j 6`         | command line, drives, instances: 58                           |
+| `python3 tests/lint.py`             | `tos lint`: 15; a case for each rule is in `tests/lint`       |
 | `python3 tests/extract.py`          | `tos extract`: 12, one of them against TempleOS's `Sprite3()` |
 | `python3 tests/ossuite.py -j 8`     | TempleOS's own test suite: 155 steps                          |
 | `python3 tests/demos.py -j 8 -s 3`  | every demo, game and app: 163 programs                        |
@@ -242,7 +269,7 @@ The tests need Python 3.
 All of them passed on 29 December 2026. Each says at its head how to use it.
 
 - **Drives.** The tests put their drives in `$TMPDIR` or `/tmp`, the last three in `build/`, and leave your C: alone. They need 300 MB. If they can't install TempleOS, `/tmp` is full: set `TMPDIR` to a folder with more room.
-- **Time.** `run.py` and `cli.py` side by side take 40 s, `extract.py` 15 s, `ossuite.py` 45 s, `nomem.py` 90 s, `demos.py` 1 to 2 minutes, `chaos.py` 35 s and `aot.py` 3 s. Run `demos.py` alone: beside others its programs run out of time.
+- **Time.** `run.py` and `cli.py` side by side take 40 s, `lint.py` 8 s, `extract.py` 15 s, `ossuite.py` 45 s, `nomem.py` 90 s, `demos.py` 1 to 2 minutes, `chaos.py` 35 s and `aot.py` 3 s. Run `demos.py` alone: beside others its programs run out of time.
 - **Memory.** With little free memory, tests fail for no fault of TOS. Use a smaller `-j`.
 - **One test:** `tests/run.py -v tests/X.HC`, or `tests/cli.py -v NAME`. The head of `tests/run.py` explains the `//` lines at the start of a test.
 - **TempleOS itself.** `tests/qemu.py FILE.HC` runs a program there, in QEMU. It needs a disk image with TempleOS, whose name you give with `-i` or in the variable `TEMPLEOS_IMG`. With `-i`, `tests/aot.py` compares with that TempleOS, and starts the CD that `DoDistro` made in TOS.
@@ -257,7 +284,7 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 |----------------------------|------------------------------------------------------------------|
 | `source/hc`                | the HolyC compiler                                               |
 | `source/kernel`            | TempleOS's kernel in C                                           |
-| `source/host`              | the Linux side: options, installing, window, sound, `tos build`, `tos extract` |
+| `source/host`              | the Linux side: options, installing, window, sound, `tos build`, `tos lint`, `tos extract` |
 | `source/rt`                | the runtime in programs of `tos build`, with a small libc        |
 | `source/gen`               | made by `tools/hh2c.py` and `tools/font2c.py`; don't edit it     |
 | `disk/lite`, `disk/full`   | TempleOS's files, byte for byte; don't edit them                 |
@@ -266,9 +293,9 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 | `lisp`                     | the TempleOS screen in Emacs                                     |
 | `tests`, `tools`           | tests, and scripts for development                               |
 
-- **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tos build`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles).
+- **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tos build`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles); `check.c` (the rules of `tos lint`).
 - **Kernel:** `mem.c` (heaps, and the memory of RAM disks), `sched.c` (tasks, stacks), `irq.c` (interrupts, by signals), `except.c`, `crash.c` (faults), `kdbg.c` (debugger), `mend.c` and `left.c` (damaged tasks, and what ended ones leave), `file.c` (drives and files; most drives are Linux folders), `redsea.c` (RAM disks, drives in a file, and CDs), `compress.c`, `print.c`, `uasm.c`, `vgamem.c`, `arch.S`.
-- **Host:** `opts.c` (the command line: each option with the commands that take it) and `help.c` (its texts), `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tos build`), `remote.c` (`tos start`, `send`, `list` and `stop`), `extract.c` (`tos extract`) with `sprite.c` (what a sprite is made of), `draw.c` (TempleOS's drawing functions in C) and `image.c` (PNG, GIF, `.GR`).
+- **Host:** `opts.c` (the command line: each option with the commands that take it) and `help.c` (its texts), `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tos build`), `remote.c` (`tos start`, `send`, `list` and `stop`), `lint.c` (`tos lint`: which files, and in what order), `extract.c` (`tos extract`) with `sprite.c` (what a sprite is made of), `draw.c` (TempleOS's drawing functions in C) and `image.c` (PNG, GIF, `.GR`).
 - **Runtime:** most of `kernel/` and `hc/` is compiled a second time for it, with `-DTOS_RT`.
 
 Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows, documents and graphics are TempleOS's own HolyC code, compiled at each start by TOS's compiler, so a compiler bug shows in the system itself.
@@ -281,6 +308,7 @@ Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows
 - If TOS hangs, `kill -QUIT PID` prints where each CPU and task is.
 - Check a suspicion before you correct it: many differences from TempleOS are its own faults. `tests/qemu.py` asks TempleOS itself, and `tests/fuzz/fuzz.py -f FILE.HC [FUNCTION]` shows what its compiler does.
 - Each correction gets a test in `tests/` that fails without it.
+- `tos lint` is the compiler with `lint_on` set. A `LexExcept()` ends the statement there, and has the number TL499 or TL902; with `ERR()` or `SOFT()` (`check.h`) it gets a rule of its own. New rules go into the table in `check.c`, with a case in `tests/lint`.
 - A patch is for a fault in TempleOS's files. If the fault is TOS's, change TOS. When a patch is removed, the next start puts the original file back.
 - After a change in the compiler, run `tests/aot.py`: TempleOS's compiler, compiled by TOS's, must still make the same bytes. After a change in how code is generated, `tests/DbgStep.HC` and `tests/UAsm.HC` need new addresses.
 - No file may have a name that Windows keeps for itself, such as `con.c`, `aux.h` or `nul.*`: these can't be made on an NTFS disk.

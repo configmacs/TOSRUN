@@ -344,8 +344,7 @@ static const U8 *host_walk(char *res, const U8 *path) {
 /* The host path of a path on a host drive ("/Adam/Gr" or "/Adam/Gr/X.HC").
  * *_exists: every part was found.  Parts not found keep their spelling.
  * One that is too long gets the name of something that can't be. */
-static char *host_resolve2(CDrv *dv, const U8 *path, Bool *_exists) {
-  const char *const top = host_root[dv - drv_tab];
+static char *host_resolve_in(CDrv *dv, const char *top, const U8 *path, Bool *_exists) {
   char *res = need_mem(malloc(PATH_MAX)), comp[1024], real[1024];
   Bool exists = TRUE;
   snprintf(res, PATH_MAX, "%s", top);
@@ -371,7 +370,7 @@ static char *host_resolve2(CDrv *dv, const U8 *path, Bool *_exists) {
   /* The folder that the program's source was in is the one it is started
    * in, D:/, unless the host has one of that name there. */
   extern const char rt_dir[];      /* "/Src", or "" */
-  size_t root = strlen(host_root[dv - drv_tab]), n = strlen(rt_dir);
+  size_t root = strlen(top), n = strlen(rt_dir);
   if (!exists && n && dv->drv_let == 'D' && !strncasecmp(res + root, rt_dir, n) && (!res[root + n] || res[root + n] == '/')) {
     char *dir = need_mem(strndup(res, root + n));
     Bool there = !access(dir, F_OK);
@@ -379,13 +378,32 @@ static char *host_resolve2(CDrv *dv, const U8 *path, Bool *_exists) {
     if (!there) {
       char *rest = need_mem(strdup(res + root + n));
       free(res);
-      res = host_resolve2(dv, (U8 *)rest, &exists);
+      res = host_resolve_in(dv, top, (U8 *)rest, &exists);
       free(rest);
     }
   }
 #endif
   if (_exists) *_exists = exists;
   return res;
+}
+
+#ifndef TOS_RT
+char *host_over;                   /* tos lint: what is in this folder goes before what is on C: */
+#else
+#define host_over NULL
+#endif
+
+static char *host_resolve2(CDrv *dv, const U8 *path, Bool *_exists) {
+  Bool there;
+  if (host_over && dv->drv_let == 'C') {
+    char *res = host_resolve_in(dv, host_over, path, &there);
+    if (there) {
+      if (_exists) *_exists = TRUE;
+      return res;
+    }
+    free(res);
+  }
+  return host_resolve_in(dv, host_root[dv - drv_tab], path, _exists);
 }
 
 static char *host_dir_file(CDrv *dv, const U8 *cur_dir, const U8 *name, Bool *_exists) {

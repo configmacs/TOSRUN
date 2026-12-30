@@ -9,7 +9,9 @@
 #include "../tos.h"
 #include "kernel.h"
 
-void except_run_catch(CExcept *t);
+#define EXCEPT_RUNS (-2LL)      /* in place of hndlr_catch: the catch block runs */
+
+void except_run_catch(CExcept *t, I64 block);
 __attribute__((noreturn)) void except_take(CExcept *t);
 
 CExcept *sys_try_alloc(void) { return (CExcept *)MAlloc(sizeof(CExcept), NULL); }
@@ -83,7 +85,7 @@ static Bool frame_ok(CExcept *t) {
     rbp = f->jb.rbp;
     rsp = f->jb.rsp;
     code = f->jb.rip;
-  } else if (!is_hc_code((U64)t->hndlr_catch))
+  } else if (t->hndlr_catch != EXCEPT_RUNS && !is_hc_code((U64)t->hndlr_catch))
     return FALSE;
   return (is_hc_code(code) || is_c_code(code)) && !(rsp & 7) &&
          (!Fs->stk || (on_stk(Fs, rbp, 0) && on_stk(Fs, rsp, 0)));
@@ -94,6 +96,16 @@ static Bool frame_ok(CExcept *t) {
 void except_report(void) {
   LBtr(&Fs->display_flags, DISPLAYf_SILENT);
   PutExcept(TRUE);
+}
+
+/* The catch block of t ended.  Is t the newest one again?  A goto out of a
+ * try in the block has left others there, and one into a try takes t away. */
+static Bool newest_again(CExcept *t) {
+  CExcept *e = Fs->last_except;
+  while (e != t && e != (CExcept *)&Fs->next_except) e = e->last;
+  if (e != t) return FALSE;
+  while (Fs->last_except != t) SysUntry();
+  return TRUE;
 }
 
 /* Find a catch for Fs->except_ch; out: it comes out of a report. */
@@ -116,21 +128,25 @@ __attribute__((noreturn)) static void throw_on(Bool out) {
       stks_unwound(f->jb.rbp);
       except_longjmp(&f->jb);
     }
-    /* Out of the queue while its catch block runs, so that a throw in
-     * the block goes on to the next try out.  (TempleOS leaves it there:
-     * such a throw comes back to the same block until the stack runs
-     * out.  TempleOS code never throws in a catch block.) */
-    QueRem(t);
-    doc_locks_unwound((void *)t->rbp);       /* now: the window manager's catch block sleeps for 3 seconds */
-    DIRS_UNWOUND((void *)t->rbp);
-    except_run_catch(t);
-    if (Fs->catch_except) {
-      QueIns(t, Fs->last_except);       /* the untry label removes it */
-      doc_out_unwound((void *)t->rbp);
-      hw_fault_unwound((void *)t->rbp);
-      stks_unwound(t->rbp);
-      except_take(t);
+    /* It stays in the queue while its catch block runs: a return in the
+     * block removes it.  But a throw there goes on to the next try out.  (In
+     * TempleOS it comes back to the same block until the stack runs out.
+     * TempleOS code never throws in a catch block.) */
+    const I64 block = t->hndlr_catch;
+    if (block != EXCEPT_RUNS) {
+      t->hndlr_catch = EXCEPT_RUNS;
+      doc_locks_unwound((void *)t->rbp);     /* now: the window manager's catch block sleeps for 3 seconds */
+      DIRS_UNWOUND((void *)t->rbp);
+      except_run_catch(t, block);
+      if (!newest_again(t)) continue;
+      if (Fs->catch_except) {
+        doc_out_unwound((void *)t->rbp);
+        hw_fault_unwound((void *)t->rbp);
+        stks_unwound(t->rbp);
+        except_take(t);                 /* the untry label removes it */
+      }
     }
+    QueRem(t);
     Free(t);
   }
 #ifndef TOS_RT                  /* TempleOS doesn't start: there may be nothing to print with yet */

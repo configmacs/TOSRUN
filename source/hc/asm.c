@@ -25,6 +25,10 @@
 static __thread struct { CAOTCtrl *aotc; CAOTBinBlk *b; I64 num; } near_blk;
 
 static U8 *aot_at(CAOTCtrl *aotc, I64 rip) {
+  if (lint_on) {                                /* nobody looks at it */
+    static U8 any[AOT_BIN_BLK_SIZE];
+    return &any[rip & (AOT_BIN_BLK_SIZE - 1)];
+  }
   const I64 num = rip >> AOT_BIN_BLK_BITS;
   if (near_blk.aotc != aotc || near_blk.num > num) {
     near_blk.aotc = aotc;
@@ -119,6 +123,11 @@ static void PrintWarnC(const U8 *fmt, I64 a, I64 b, I64 c) {
 
 /* ------------------------------------------------------------ expressions */
 
+/* tos lint: it makes no code of an operand, and this is there instead: where
+ * the operand is, and its value while the label in it that is still to come
+ * counts as 0. */
+typedef struct LintOp { LintPos at; I64 v; } LintOp;
+
 /* IsLexExpression2Bin: compile one operand expression.  For tos build the
  * address of the symbol in it goes along with its abs_cnts, in externs,
  * which nobody looks at any more: LABEL-16 is no address in LABEL's
@@ -127,8 +136,14 @@ static U8 *asm_exp2bin(CCmpCtrl *cc) {
   cc->asm_undef_hash = NULL;
   memset(&cc->abs_cnts, 0, sizeof(cc->abs_cnts));
   cc->flags &= ~(CCF_UNRESOLVED | CCF_LOCAL);
+  const LintPos at = lint_pos;
   U8 *mc = LexExpression2Bin(cc, NULL);
   if (cc->abs_cnts.externs) LexExcept(cc, (U8 *)"Extern Not Allowed at ");
+  if (lint_on) {
+    LintOp *op = MAlloc(sizeof *op, NULL);
+    *op = (LintOp){at, lint_result};
+    return (U8 *)op;
+  }
   if (obj_on) cc->abs_cnts.externs = (U32)last_exp_var.of;
   return mc;
 }
@@ -136,7 +151,7 @@ static U8 *asm_exp2bin(CCmpCtrl *cc) {
 /* The value of what asm_exp2bin() gave. */
 static I64 asm_value(CCmpCtrl *cc, U8 *mc) {
   if (obj_on) obj_ready(cc, code_obj);
-  const I64 res = hc_call_code(mc);
+  const I64 res = lint_on ? lint_result : hc_call_code(mc);
   Free(mc);
   return res;
 }
@@ -400,6 +415,8 @@ static void aot_abs_add(CAOTCtrl *aotc, I64 type, U32 sym) {
  * for tos build. */
 #define AAT_NOTE 0x80
 
+static LintPos ins_at;             /* tos lint: the instruction */
+
 static Bool AsmStoreNum(CCmpCtrl *cc, CAsmNum2 *num2, I64 cnt, Bool U8_avail) {
   CAOTCtrl *aotc = cc->aotc;
   if (!num2->imm_flag) num2->num.i -= num2->rel;
@@ -434,7 +451,8 @@ static Bool AsmStoreNum(CCmpCtrl *cc, CAsmNum2 *num2, I64 cnt, Bool U8_avail) {
     }
     aot_store(cc, num2->num.i, n);
     if (n > 1 && U8_avail && !undef && !num2->imm_flag && -124 <= num2->num.i && num2->num.i <= 123) {
-      LexWarn(cc, (U8 *)"could use I8 displacement at ");
+      if (lint_on) lint_at(ins_at, 903, "The jump is short enough for I8");
+      else LexWarn(cc, (U8 *)"could use I8 displacement at ");
       return FALSE;
     }
   }
@@ -553,6 +571,12 @@ static Bool has_seg(CAsmArg *a) { return a->seg != REG_NONE && !a->just_seg; }
 
 /* The address of operand a of the instruction ins, which has the segment
  * seg, gets into a register that is saved before.  Returns which. */
+__attribute__((noreturn)) static void no_inst(CCmpCtrl *cc) {
+  if (!lint_on) LexExcept(cc, (U8 *)"Invalid inst at ");
+  lint_at(ins_at, 902, "The instruction doesn't exist with these operands");
+  throw_ex(CH8("Compiler"), TRUE);
+}
+
 static int asm_seg_addr(CCmpCtrl *cc, CAsmArg *a, CAsmArg *other, I64 seg) {
   static const U8 any[] = {REG_RSI, REG_RDI, REG_RBX, REG_R8};
   CAOTCtrl *aotc = cc->aotc;
@@ -571,7 +595,7 @@ static int asm_seg_addr(CCmpCtrl *cc, CAsmArg *a, CAsmArg *other, I64 seg) {
   int s = -1;
   for (size_t i = 0; i < ARRAY_LEN(any) && s < 0; i++)
     if (!(used >> any[i] & 1)) s = any[i];
-  if (s < 0) LexExcept(cc, (U8 *)"Invalid inst at ");
+  if (s < 0) no_inst(cc);
   const U8 hi = s >> 3, lo = s & 7;
 
   if (hi) ASM(0x41);
@@ -596,7 +620,7 @@ static int asm_seg_addr(CCmpCtrl *cc, CAsmArg *a, CAsmArg *other, I64 seg) {
 static Bool asm_seg_stack(CCmpCtrl *cc, CAsmIns *ins, int s) {
   const U8 op = (U8)ins->last_opcode_U8, sub = ins->ModrM >> 3 & 7, hi = s >> 3, lo = s & 7;
   if (ins->tmpins->opcode_cnt != 1 || (op != 0x8F && (op != 0xFF || sub < 2))) return FALSE;
-  if (ins->has_operand_prefix || (op == 0xFF && sub != 6)) LexExcept(cc, (U8 *)"Invalid inst at ");       /* CALL, JMP */
+  if (ins->has_operand_prefix || (op == 0xFF && sub != 6)) no_inst(cc);       /* CALL, JMP */
   if (op == 0xFF) {
     ASM(0x48 | hi << 2 | hi, 0x8B, lo << 3 | lo);            /* mov s,[s] */
     ASM(0x48 | hi << 2, 0x87, lo << 3 | REG_RSP, 0x24);          /* xchg [rsp],s */
@@ -609,6 +633,11 @@ static Bool asm_seg_stack(CCmpCtrl *cc, CAsmIns *ins, int s) {
   ASM(0x58 | lo);                                            /* pop s */
   ASM(0x48, 0x8D, 0x64, 0x24, 0x08);                         /* lea rsp,[rsp+8] */
   return TRUE;
+}
+
+static void no_size(CCmpCtrl *cc) {
+  if (lint_on) lint_at(ins_at, 903, "This could be of more than one size: write U8, U16, U32 or U64 before the operand");
+  else PrintWarnC((U8 *)"no size specified at %s,%04d\n", (I64)cc->lex_include_stk->full_name, cc->lex_include_stk->line_num - 1, 0);
 }
 
 static Bool PrsAsmInst(CCmpCtrl *cc, CHashOpcode *tmpo, I64 argcnt) {
@@ -671,9 +700,7 @@ static Bool PrsAsmInst(CCmpCtrl *cc, CHashOpcode *tmpo, I64 argcnt) {
     if (argcnt == 1) {
       if (best.U8_cnt != 255 && !found_second_possible && !best.is_dft) {
         found_second_possible = TRUE;
-        if (!aotc->arg1.size)
-          PrintWarnC((U8 *)"no size specified at %s,%04d\n", (I64)cc->lex_include_stk->full_name,
-                     cc->lex_include_stk->line_num - 1, 0);
+        if (!aotc->arg1.size) no_size(cc);
       }
       if (tmpins->flags & IEF_PLUS_OPCODE) {
         if (tmpins->slash_val == SV_R_REG) {
@@ -696,9 +723,7 @@ static Bool PrsAsmInst(CCmpCtrl *cc, CHashOpcode *tmpo, I64 argcnt) {
     } else if (argcnt == 2) {
       if (best.U8_cnt != 255 && !found_second_possible && !best.is_dft) {
         found_second_possible = TRUE;
-        if (!aotc->arg1.size && !aotc->arg2.size)
-          PrintWarnC((U8 *)"no size specified at %s,%04d\n", (I64)cc->lex_include_stk->full_name,
-                     cc->lex_include_stk->line_num - 1, 0);
+        if (!aotc->arg1.size && !aotc->arg2.size) no_size(cc);
       }
       if (tmpins->flags & IEF_PLUS_OPCODE) {
         if (tmpins->slash_val == SV_R_REG) {
@@ -797,7 +822,7 @@ static Bool PrsAsmInst(CCmpCtrl *cc, CHashOpcode *tmpo, I64 argcnt) {
     }
     CAsmArg *a = argcnt > 1 && has_seg(&aotc->arg2) ? &aotc->arg2 : argcnt > 0 && has_seg(&aotc->arg1) ? &aotc->arg1 : NULL;
     int via = -1;
-    if (a && (a->seg == 4 || a->seg == 5) && aotc->seg_size == 64 && best.has_ModrM) {
+    if (a && (a->seg == 4 || a->seg == 5) && aotc->seg_size == 64 && best.has_ModrM && !(lint_on && MODULE(cc))) {
       const Bool lock = lock_ins.aotc == aotc && lock_ins.rip == aotc->rip;
       if (lock) aot_store_at(cc, aotc->rip - 1, OC_NOP, 1);
       via = asm_seg_addr(cc, a, argcnt < 2 ? NULL : a == &aotc->arg1 ? &aotc->arg2 : &aotc->arg1, a->seg);
@@ -835,7 +860,7 @@ static Bool PrsAsmInst(CCmpCtrl *cc, CHashOpcode *tmpo, I64 argcnt) {
     }
     return TRUE;
   }
-  LexExcept(cc, (U8 *)"Invalid inst at ");
+  no_inst(cc);
 }
 
 /* DU8 DU16 DU32 DU64 */
@@ -896,6 +921,7 @@ static void PrsBinFile(CCmpCtrl *cc) {
   if (cc->token != TK_STR) LexExcept(cc, (U8 *)"Expecting string at ");
   U8 *st = ExtDft(cc->cur_str, (U8 *)"BIN");
   U8 *buf = FileRead(st, &size, NULL);
+  if (lint_on && !buf) lint(204, "There is no file \"%s\"", st);
   Free(st);
   aot_store_bytes(cc, buf, size);
   Free(buf);
@@ -903,10 +929,16 @@ static void PrsBinFile(CCmpCtrl *cc) {
   Lex(cc);
 }
 
+/* Where a block finds the names it uses, and where its :: labels go. */
+static CHashTable *asm_names(CCmpCtrl *cc) { return MODULE(cc) ? cc->htc.glbl_hash_table : Fs->hash_table; }
+
 /* ------------------------------------------------------------ resolving (AsmResolve.HC) */
 
+static LintPos ref_at(CAsmUnresolvedRef *u) { return ((LintOp *)u->machine_code)->at; }
+
 static void AsmResolve(CCmpCtrl *cc, CAsmUnresolvedRef *tmpu, U8 *label, Bool undefined) {
-  I64 res = hc_call_code(tmpu->machine_code);
+  I64 res = lint_on ? ((LintOp *)tmpu->machine_code)->v + tmpu->asm_undef_hash->hash->val : hc_call_code(tmpu->machine_code);
+  if (lint_on && tmpu->asm_undef_hash->next) return;       /* two labels */
   if (undefined) {
     for (CAsmUndefHash *tmpauh = tmpu->asm_undef_hash; tmpauh; tmpauh = tmpauh->next)
       if (tmpauh->hash->type & HTF_UNRESOLVED) {
@@ -921,10 +953,16 @@ static void AsmResolve(CCmpCtrl *cc, CAsmUnresolvedRef *tmpu, U8 *label, Bool un
     res -= tmpu->rel_rip;
     if ((tmpu->type == IET_REL_I8 && !(I8_MIN <= res && res <= I8_MAX)) ||
         (tmpu->type == IET_REL_I16 && !(I16_MIN <= res && res <= I16_MAX))) {
+      if (lint_on) {
+        lint_at(ref_at(tmpu), 902, "'%s' is too far away for this jump", label ? (char *)label : "");
+        return;
+      }
       PrintErr((U8 *)"Branch out of range at line:%04d %s\n", tmpu->line_num, label ? label : (U8 *)"");
       LexExcept(cc, NULL);
     }
-    if (tmpu->U8_avail && tmpu->type > IET_IMM_U8 && -124 <= res && res <= 123)
+    const Bool shorter = tmpu->U8_avail && tmpu->type > IET_IMM_U8 && -124 <= res && res <= 123;
+    if (shorter && lint_on) lint_at(ref_at(tmpu), 903, "The jump to '%s' is short enough for I8", label ? (char *)label : "");
+    else if (shorter)
       PrintWarnC((U8 *)"could use I8 displacement at line:%04d %s %s\n", tmpu->line_num,
                  (I64)(cc->aotc->last_label ? cc->aotc->last_label : (U8 *)""), (I64)(label ? label : (U8 *)""));
   }
@@ -939,7 +977,9 @@ static void AOTLocalsResolve(CCmpCtrl *cc) {
   while (tmpu) {
     tmpu1 = tmpu->next;
     for (CAsmUndefHash *tmpauh = tmpu->asm_undef_hash; tmpauh; tmpauh = tmpauh->next) {
-      if (tmpauh->hash->type & HTF_UNRESOLVED) {
+      if (tmpauh->hash->type & HTF_UNRESOLVED && lint_on)
+        lint_at(ref_at(tmpu), 418, "There is no label '%s' before the next label with ::", tmpauh->hash->str);
+      else if (tmpauh->hash->type & HTF_UNRESOLVED) {
         PrintErr((U8 *)"Undefined sym at line:%04d %s %s\n", tmpu->line_num,
                  aotc->last_label ? aotc->last_label : (U8 *)"", tmpauh->hash->str);
         LexExcept(cc, NULL);
@@ -958,7 +998,7 @@ static void AOTLocalsResolve(CCmpCtrl *cc) {
   HashTableDel(old);
 }
 
-static void AOTGlblsResolve(CCmpCtrl *cc, CAOT *tmpaot) {
+static void AOTGlblsResolve(Prs *p, CCmpCtrl *cc, CAOT *tmpaot) {
   CAOTCtrl *aotc = cc->aotc;
   CAsmUnresolvedRef *tmpu = aotc->glbl_unresolved, *tmpu1;
   while (tmpu) {
@@ -980,10 +1020,19 @@ static void AOTGlblsResolve(CCmpCtrl *cc, CAOT *tmpaot) {
             if (cc->htc.local_var_lst) {   /* a goto label of the function */
               tmpex->type |= HTF_GOTO_LABEL;
               tmpex->use_cnt++;
-            } else {
+              if (lint_on) lint_asm_goto(p, tmpex->str, ref_at(tmpu));
+            } else if (lint_on && MODULE(cc))
+              lint_asm_later(tmpex, ref_at(tmpu));
+            else if (lint_on)
+              lint_no_label(ref_at(tmpu), tmpex->str, "'%s' is not defined");
+            else {
               PrintErr((U8 *)"Undefined sym at line:%04d %s\n", tmpu->line_num, tmpex->str);
               LexExcept(cc, NULL);
             }
+          } else if (lint_on) {
+            if (undefined) lint_at(ref_at(tmpu), 902, "An operand can have one import");
+            else if (!MODULE(cc) && !HashFind(tmpex->str, asm_names(cc), HTG_ALL - HTT_IMPORT_SYS_SYM, 1))
+              lint_at(ref_at(tmpu), 418, "'%s' is imported, but nothing has defined it", tmpex->str);
           } else if (undefined) {
             PrintErr((U8 *)"Two imports in same expression not allowed at line:%04d %s\n", tmpu->line_num,
                      tmpex->str);
@@ -1003,6 +1052,7 @@ static void AOTGlblsResolve(CCmpCtrl *cc, CAOT *tmpaot) {
   }
 
   CHashTable *t = cc->htc.glbl_hash_table;
+  if (lint_on && MODULE(cc)) return;            /* they are where they belong */
   for (I64 i = 0; i <= t->mask; i++)
     for (CHashExport *tmpex = (CHashExport *)t->body[i]; tmpex; tmpex = (CHashExport *)tmpex->next) {
       if (tmpex->type & (HTF_IMPORT | HTF_GOTO_LABEL)) {
@@ -1018,7 +1068,7 @@ static void AOTGlblsResolve(CCmpCtrl *cc, CAOT *tmpaot) {
           tmpex->ie_lst = NULL;
         }
       } else if (tmpex->type & HTF_EXPORT) {
-        if (tmpex->type & HTF_UNRESOLVED) {
+        if (tmpex->type & HTF_UNRESOLVED && !lint_on) {
           PrintErr((U8 *)"Undefined sym at %s\n", tmpex->str);
           LexExcept(cc, NULL);
         }
@@ -1045,161 +1095,175 @@ static void asm_label_goto(Prs *p, CCmpCtrl *cc, U8 *name) {
     LexExcept(cc, (U8 *)"Duplicate goto label at ");
   g->defined = TRUE;
   g->use_cnt++;          /* no warning for an unused asm label */
+  if (lint_on) lint_label(g, lint_pos);
   AsmLbl *al = palloc(p, sizeof *al);      /* asm_emit() takes them */
   *al = (AsmLbl){p->asm_lbls, g->l, cc->aotc->rip};
   p->asm_lbls = al;
 }
 
-static void PrsAsmBlk(Prs *p, I64 cmp_flags) {
+/* A label, an instruction, or a keyword with what belongs to it. */
+static void asm_line(Prs *p) {
   CCmpCtrl *cc = p->cc;
   CAOTCtrl *aotc = cc->aotc;
-  I64 i, j, k, argcnt, old_flags = cc->flags & CCF_ASM_EXPRESSIONS;
+  I64 i, j, k, argcnt;
   CHashOpcode *tmpo;
   CHashExport *tmpex;
+  if (lint_on && cc->token == TK_IDENT && lint_same_label(cc, cc->hash_entry)) cc->hash_entry = NULL;
+  if (cc->token == TK_IDENT && cc->hash_entry) {
+    CHashGeneric *h = cc->hash_entry;
+    if (h->type & HTT_ASM_KEYWORD) {
+      i = h->user_data0;
+      Lex(cc);   /* skip keyword */
+      switch (i) {
+        case AKW_IMPORT:
+          while (cc->token && cc->token != ';') {
+            if (cc->token != TK_IDENT) LexExcept(cc, (U8 *)"Expecting identifier at ");
+            tmpex = CAlloc(sizeof(CHashExport), NULL);
+            tmpex->str = cc->cur_str;
+            cc->cur_str = NULL;
+            tmpex->type = HTT_EXPORT_SYS_SYM | HTF_UNRESOLVED;
+            HashAdd((CHash *)tmpex, cc->htc.glbl_hash_table);
+            tmpex->type |= HTF_IMPORT;
+            if (Lex(cc) == ',') Lex(cc);   /* skip , */
+          }
+          if (cc->token != ';') LexExcept(cc, (U8 *)"Missing ';' at");
+          Lex(cc);   /* skip ; */
+          break;
+        case AKW_ORG:
+          if (cc->htc.local_var_lst) LexExcept(cc, (U8 *)"ORG not allowed in fun asm blk ");
+          if (aotc->org != (I64)INVALID_PTR) LexExcept(cc, (U8 *)"Just one org allowed ");
+          if (aotc->rip) LexExcept(cc, (U8 *)"ORG must be at beginning ");
+          aotc->org = AsmLexExpression(cc);
+          break;
+        case AKW_ALIGN:
+          if (cc->htc.local_var_lst) LexExcept(cc, (U8 *)"ALIGN not allowed in fun asm blk ");
+          i = AsmLexExpression(cc);
+          if (!i || (i & (i - 1))) LexExcept(cc, (U8 *)"ALIGN must be power of two at ");
+          if (i > 8 && !MODULE(cc)) LexExcept(cc, (U8 *)"In JIT mode, max ALIGN is 8 ");
+          j = __builtin_ctzll(i);
+          if (j > aotc->max_align_bits) aotc->max_align_bits = j;
+          i = (aotc->rip + i - 1) / i * i;
+          if (cc->token != ',') LexExcept(cc, (U8 *)"Expecting ',' at ");
+          Lex(cc);
+          k = AsmLexExpression(cc);
+          for (j = aotc->rip; j < i; j++) AOTStoreCodeU8(cc, (U8)k);
+          break;
+        case AKW_DU8: PrsAsmDefine(cc, 1); break;
+        case AKW_DU16: PrsAsmDefine(cc, 2); break;
+        case AKW_DU32: PrsAsmDefine(cc, 4); break;
+        case AKW_DU64: PrsAsmDefine(cc, 8); break;
+        case AKW_BINFILE: PrsBinFile(cc); break;
+        case AKW_LIST: aotc->lst = TRUE; break;
+        case AKW_NOLIST: aotc->lst = FALSE; break;
+        case AKW_USE16: aotc->seg_size = 16; break;
+        case AKW_USE32: aotc->seg_size = 32; break;
+        case AKW_USE64: aotc->seg_size = 64; break;
+        default: LexExcept(cc, (U8 *)"Syntax error at ");
+      }
+    } else if (h->type & HTT_OPCODE) {
+      tmpo = (CHashOpcode *)h;
+      if (lint_on) ins_at = lint_pos;
+      Lex(cc);   /* skip opcode */
+      argcnt = 0;
+      CInst *ins0 = op_ins(tmpo, 0);
+      if (ins0->arg1) {
+        argcnt++;
+        PrsAsmArg(cc, &aotc->arg1, ARGT_REL8 <= ins0->arg1 && ins0->arg1 <= ARGT_REL32);
+        if (ins0->arg2) {
+          argcnt++;
+          if (cc->token != ',') LexExcept(cc, (U8 *)"Expecting ',' at ");
+          Lex(cc);   /* skip , */
+          PrsAsmArg(cc, &aotc->arg2, ARGT_REL8 <= ins0->arg2 && ins0->arg2 <= ARGT_REL32);
+        }
+      }
+      PrsAsmInst(cc, tmpo, argcnt);
+    } else if (h->type & HTT_EXPORT_SYS_SYM) {
+      tmpex = (CHashExport *)h;
+      if (Btr(&tmpex->type, HTf_UNRESOLVED)) {
+        if (tmpex->type & HTF_LOCAL) {
+          tmpex->val = aotc->rip;
+          if (Lex(cc) != ':') LexExcept(cc, (U8 *)"Expecting ':' at ");
+          Lex(cc);
+        } else {
+          if (tmpex->type & HTF_IMPORT) LexExcept(cc, (U8 *)"attempt to define import at ");
+          tmpex->val = aotc->rip;
+          U8 *next_last_label = tmpex->str;
+          if (cc->htc.local_var_lst) asm_label_goto(p, cc, tmpex->str);
+          Lex(cc);   /* skip name */
+          if (cc->token != ':' && cc->token != TK_DBL_COLON) LexExcept(cc, (U8 *)"Expecting ':' at ");
+          if (cc->token == TK_DBL_COLON) {
+            tmpex->type |= HTF_EXPORT;
+            hash_src_file_set(cc, (CHashSrcSym *)tmpex, 0);
+            AOTLocalsResolve(cc);
+            aotc->last_label = next_last_label;
+          }
+          Lex(cc);
+        }
+      } else if (tmpex->val == aotc->rip) {
+        Lex(cc);   /* skip name */
+        if (cc->token != ':' && cc->token != TK_DBL_COLON) LexExcept(cc, (U8 *)"Expecting ':' at ");
+        Lex(cc);
+      } else
+        LexExcept(cc, (U8 *)"Redefinition at ");
+    } else
+      LexExcept(cc, (U8 *)"Syntax error at ");
+  } else if (cc->token == TK_IDENT) {   /* a new label */
+    tmpex = CAlloc(sizeof(CHashExport), NULL);
+    tmpex->str = cc->cur_str;
+    cc->cur_str = NULL;
+    tmpex->type = HTT_EXPORT_SYS_SYM;
+    tmpex->val = aotc->rip;
+    if (lint_on) ins_at = lint_pos;
+    Lex(cc);   /* skip name */
+    if (lint_on && cc->token != ':' && cc->token != TK_DBL_COLON) {
+      lint_at(ins_at, 902, "'%s' is no instruction, and a label needs a ':'", tmpex->str);
+      HashDel((CHash *)tmpex);
+      throw_ex(CH8("Compiler"), TRUE);
+    }
+    if (cc->token != ':' && cc->token != TK_DBL_COLON) {
+      HashDel((CHash *)tmpex);
+      LexExcept(cc, (U8 *)"Expecting ':' at ");
+    }
+    if (tmpex->str[0] == '@' && tmpex->str[1] == '@') {
+      if (cc->token == TK_DBL_COLON) LexExcept(cc, (U8 *)"No local glbl exports at ");
+      HashAdd((CHash *)tmpex, cc->htc.local_hash_table);
+    } else
+      HashAdd((CHash *)tmpex, cc->htc.glbl_hash_table);
+    if (cc->htc.local_var_lst) asm_label_goto(p, cc, tmpex->str);
+    if (cc->token == TK_DBL_COLON) {
+      tmpex->type |= HTF_EXPORT;
+      hash_src_file_set(cc, (CHashSrcSym *)tmpex, 0);
+      AOTLocalsResolve(cc);
+      aotc->last_label = tmpex->str;
+    }
+    Lex(cc);
+  } else if (cc->token == ';')
+    Lex(cc);
+  else
+    LexExcept(cc, (U8 *)"Syntax error at ");
+}
 
-  aotc->seg_size = 64;
+static void PrsAsmBlk(Prs *p, I64 cmp_flags) {
+  CCmpCtrl *cc = p->cc;
+  const I64 old_flags = cc->flags & CCF_ASM_EXPRESSIONS;
+  cc->aotc->seg_size = 64;
   cc->flags |= CCF_ASM_EXPRESSIONS;
   if (!(cmp_flags & CMPF_ONE_ASM_INS)) {
     if (cc->token != '{') LexExcept(cc, (U8 *)"Expecting '{' at ");
+    if (lint_on) lint_asm_block();
     Lex(cc);
   }
   while (cc->token && cc->token != '}') {
-    if (cc->token == TK_IDENT && cc->hash_entry) {
-      CHashGeneric *h = cc->hash_entry;
-      if (h->type & HTT_ASM_KEYWORD) {
-        i = h->user_data0;
-        Lex(cc);   /* skip keyword */
-        switch (i) {
-          case AKW_IMPORT:
-            while (cc->token && cc->token != ';') {
-              if (cc->token != TK_IDENT) LexExcept(cc, (U8 *)"Expecting identifier at ");
-              tmpex = CAlloc(sizeof(CHashExport), NULL);
-              tmpex->str = cc->cur_str;
-              cc->cur_str = NULL;
-              tmpex->type = HTT_EXPORT_SYS_SYM | HTF_UNRESOLVED;
-              HashAdd((CHash *)tmpex, cc->htc.glbl_hash_table);
-              tmpex->type |= HTF_IMPORT;
-              if (Lex(cc) == ',') Lex(cc);   /* skip , */
-            }
-            if (cc->token != ';') LexExcept(cc, (U8 *)"Missing ';' at");
-            Lex(cc);   /* skip ; */
-            break;
-          case AKW_ORG:
-            if (cc->htc.local_var_lst) LexExcept(cc, (U8 *)"ORG not allowed in fun asm blk ");
-            if (aotc->org != (I64)INVALID_PTR) LexExcept(cc, (U8 *)"Just one org allowed ");
-            if (aotc->rip) LexExcept(cc, (U8 *)"ORG must be at beginning ");
-            aotc->org = AsmLexExpression(cc);
-            break;
-          case AKW_ALIGN:
-            if (cc->htc.local_var_lst) LexExcept(cc, (U8 *)"ALIGN not allowed in fun asm blk ");
-            i = AsmLexExpression(cc);
-            if (!i || (i & (i - 1))) LexExcept(cc, (U8 *)"ALIGN must be power of two at ");
-            if (i > 8) LexExcept(cc, (U8 *)"In JIT mode, max ALIGN is 8 ");
-            j = __builtin_ctzll(i);
-            if (j > aotc->max_align_bits) aotc->max_align_bits = j;
-            i = (aotc->rip + i - 1) / i * i;
-            if (cc->token != ',') LexExcept(cc, (U8 *)"Expecting ',' at ");
-            Lex(cc);
-            k = AsmLexExpression(cc);
-            for (j = aotc->rip; j < i; j++) AOTStoreCodeU8(cc, (U8)k);
-            break;
-          case AKW_DU8: PrsAsmDefine(cc, 1); break;
-          case AKW_DU16: PrsAsmDefine(cc, 2); break;
-          case AKW_DU32: PrsAsmDefine(cc, 4); break;
-          case AKW_DU64: PrsAsmDefine(cc, 8); break;
-          case AKW_BINFILE: PrsBinFile(cc); break;
-          case AKW_LIST: aotc->lst = TRUE; break;
-          case AKW_NOLIST: aotc->lst = FALSE; break;
-          case AKW_USE16: aotc->seg_size = 16; break;
-          case AKW_USE32: aotc->seg_size = 32; break;
-          case AKW_USE64: aotc->seg_size = 64; break;
-          default: LexExcept(cc, (U8 *)"Syntax error at ");
-        }
-      } else if (h->type & HTT_OPCODE) {
-        tmpo = (CHashOpcode *)h;
-        Lex(cc);   /* skip opcode */
-        argcnt = 0;
-        CInst *ins0 = op_ins(tmpo, 0);
-        if (ins0->arg1) {
-          argcnt++;
-          PrsAsmArg(cc, &aotc->arg1, ARGT_REL8 <= ins0->arg1 && ins0->arg1 <= ARGT_REL32);
-          if (ins0->arg2) {
-            argcnt++;
-            if (cc->token != ',') LexExcept(cc, (U8 *)"Expecting ',' at ");
-            Lex(cc);   /* skip , */
-            PrsAsmArg(cc, &aotc->arg2, ARGT_REL8 <= ins0->arg2 && ins0->arg2 <= ARGT_REL32);
-          }
-        }
-        PrsAsmInst(cc, tmpo, argcnt);
-      } else if (h->type & HTT_EXPORT_SYS_SYM) {
-        tmpex = (CHashExport *)h;
-        if (Btr(&tmpex->type, HTf_UNRESOLVED)) {
-          if (tmpex->type & HTF_LOCAL) {
-            tmpex->val = aotc->rip;
-            if (Lex(cc) != ':') LexExcept(cc, (U8 *)"Expecting ':' at ");
-            Lex(cc);
-          } else {
-            if (tmpex->type & HTF_IMPORT) LexExcept(cc, (U8 *)"attempt to define import at ");
-            tmpex->val = aotc->rip;
-            U8 *next_last_label = tmpex->str;
-            if (cc->htc.local_var_lst) asm_label_goto(p, cc, tmpex->str);
-            Lex(cc);   /* skip name */
-            if (cc->token != ':' && cc->token != TK_DBL_COLON) LexExcept(cc, (U8 *)"Expecting ':' at ");
-            if (cc->token == TK_DBL_COLON) {
-              tmpex->type |= HTF_EXPORT;
-              hash_src_file_set(cc, (CHashSrcSym *)tmpex, 0);
-              AOTLocalsResolve(cc);
-              aotc->last_label = next_last_label;
-            }
-            Lex(cc);
-          }
-        } else if (tmpex->val == aotc->rip) {
-          Lex(cc);   /* skip name */
-          if (cc->token != ':' && cc->token != TK_DBL_COLON) LexExcept(cc, (U8 *)"Expecting ':' at ");
-          Lex(cc);
-        } else
-          LexExcept(cc, (U8 *)"Redefinition at ");
-      } else
-        LexExcept(cc, (U8 *)"Syntax error at ");
-    } else if (cc->token == TK_IDENT) {   /* a new label */
-      tmpex = CAlloc(sizeof(CHashExport), NULL);
-      tmpex->str = cc->cur_str;
-      cc->cur_str = NULL;
-      tmpex->type = HTT_EXPORT_SYS_SYM;
-      tmpex->val = aotc->rip;
-      Lex(cc);   /* skip name */
-      if (cc->token != ':' && cc->token != TK_DBL_COLON) {
-        HashDel((CHash *)tmpex);
-        LexExcept(cc, (U8 *)"Expecting ':' at ");
-      }
-      if (tmpex->str[0] == '@' && tmpex->str[1] == '@') {
-        if (cc->token == TK_DBL_COLON) LexExcept(cc, (U8 *)"No local glbl exports at ");
-        HashAdd((CHash *)tmpex, cc->htc.local_hash_table);
-      } else
-        HashAdd((CHash *)tmpex, cc->htc.glbl_hash_table);
-      if (cc->htc.local_var_lst) asm_label_goto(p, cc, tmpex->str);
-      if (cc->token == TK_DBL_COLON) {
-        tmpex->type |= HTF_EXPORT;
-        hash_src_file_set(cc, (CHashSrcSym *)tmpex, 0);
-        AOTLocalsResolve(cc);
-        aotc->last_label = tmpex->str;
-      }
-      Lex(cc);
-    } else if (cc->token == ';')
-      Lex(cc);
-    else
-      LexExcept(cc, (U8 *)"Syntax error at ");
+    if (lint_on) lint_asm(p, asm_line);
+    else asm_line(p);
     if (cmp_flags & CMPF_ONE_ASM_INS &&
         (cc->token != TK_IDENT || !cc->hash_entry || !(cc->hash_entry->type & (HTT_OPCODE | HTT_ASM_KEYWORD))))
       break;
   }
   AOTLocalsResolve(cc);
-  aotc->lst = FALSE;
+  cc->aotc->lst = FALSE;
   cc->flags = (cc->flags & ~CCF_ASM_EXPRESSIONS) | old_flags;
 }
-
-/* Where a block finds the names it uses, and where its :: labels go. */
-static CHashTable *asm_names(CCmpCtrl *cc) { return MODULE(cc) ? cc->htc.glbl_hash_table : Fs->hash_table; }
 
 /* CmpJoin for an asm block, JIT: assemble at 0 into a fresh CAOT.  With
  * CMPF_ONE_ASM_INS the opcode statements of a function, otherwise
@@ -1220,12 +1284,17 @@ CAOT *asm_join(Prs *p, I64 cmp_flags) {
   cc->aot_depth++;
   aotc->max_align_bits = 0;
   aotc->org = (I64)INVALID_PTR;
+  const Bool shared = lint_on && MODULE(cc);     /* tos lint: a module's labels are known to all of it, and those still to come, too */
+  if (shared && !(cmp_flags & CMPF_ONE_ASM_INS)) aotc->rip = lint_asm_base();
 
   memcpy(&htc, &cc->htc, sizeof htc);
   cc->htc.glbl_hash_table = cc->htc.local_hash_table = NULL;
   KTRY {
-    cc->htc.glbl_hash_table = HashTableNew(cc->htc.fun ? 128 : 1024, NULL);
-    cc->htc.glbl_hash_table->next = names;
+    if (shared) cc->htc.glbl_hash_table = names;
+    else {
+      cc->htc.glbl_hash_table = HashTableNew(cc->htc.fun ? 128 : 1024, NULL);
+      cc->htc.glbl_hash_table->next = names;
+    }
     cc->htc.hash_table_lst = cc->htc.local_hash_table = HashTableNew(16, NULL);
     cc->htc.local_hash_table->next = cc->htc.glbl_hash_table;
     cc->htc.local_var_lst = cc->htc.fun;   /* HolyC local vars */
@@ -1233,14 +1302,15 @@ CAOT *asm_join(Prs *p, I64 cmp_flags) {
     aotc->bin = need_mem(calloc(1, sizeof(CAOTBinBlk)));
     if (!(cmp_flags & CMPF_ONE_ASM_INS)) Lex(cc);   /* skip asm */
     PrsAsmBlk(p, cmp_flags & CMPF_ONE_ASM_INS);
-    AOTGlblsResolve(cc, res);
+    AOTGlblsResolve(p, cc, res);
+    if (lint_on) aotc->num_bin_U8s = 0;
     if (aotc->num_bin_U8s)
       res->buf = aotc->org == (I64)INVALID_PTR ? MAlloc(aotc->num_bin_U8s, CODE_TASK) : (U8 *)aotc->org;
   } KCATCH {
     unresolved_del(aotc->local_unresolved);
     unresolved_del(aotc->glbl_unresolved);
     HashTableDel(cc->htc.local_hash_table);
-    HashTableDel(cc->htc.glbl_hash_table);
+    if (!shared) HashTableDel(cc->htc.glbl_hash_table);
     memcpy(&cc->htc, &htc, sizeof htc);
     aot_bins_free(aotc->bin);
     Free(aotc);
@@ -1252,7 +1322,7 @@ CAOT *asm_join(Prs *p, I64 cmp_flags) {
     rethrow();
   } KEND
   HashTableDel(cc->htc.local_hash_table);
-  HashTableDel(cc->htc.glbl_hash_table);
+  if (!shared) HashTableDel(cc->htc.glbl_hash_table);
   memcpy(&cc->htc, &htc, sizeof htc);
 
   if (aotc->num_bin_U8s) {
@@ -1297,7 +1367,7 @@ static void asm_note(Obj *o, U8 *ptr, I64 size, Bool rel, I64 v, I64 sym) {
 }
 
 void asm_fixup(CCmpCtrl *cc, CAOT *tmpaot, Prs *p) {
-  I64 i = 0, rip2 = (I64)tmpaot->buf + tmpaot->rip;
+  I64 i = 0, rip2 = lint_on ? lint_asm_base() : (I64)tmpaot->buf + tmpaot->rip;
   U8 *str = NULL, *ptr;
   CAOTAbsAddr *tmpa, *tmpa1;
   CAOTImportExport *tmpie, *tmpie1, *head = (CAOTImportExport *)&tmpaot->next_ie;
@@ -1309,7 +1379,7 @@ void asm_fixup(CCmpCtrl *cc, CAOT *tmpaot, Prs *p) {
     if (!p) o->keep = TRUE;
   }
 
-  for (tmpa = tmpaot->abss; tmpa; tmpa = tmpa1) {
+  for (tmpa = lint_on ? NULL : tmpaot->abss; tmpa; tmpa = tmpa1) {
     tmpa1 = tmpa->next;
     ptr = (U8 *)rip2 + tmpa->rip;
     switch (tmpa->type) {
@@ -1358,6 +1428,7 @@ void asm_fixup(CCmpCtrl *cc, CAOT *tmpaot, Prs *p) {
         if (o) obj_labels(o);
         break;
       case IET_REL_I0 ... IET_IMM_I64:
+        if (lint_on) break;
         if (tmpie->str) {   /* later entries of the same name keep i */
           have = FALSE;
           if (tmpie->flags & IEF_GOTO_LABEL) {

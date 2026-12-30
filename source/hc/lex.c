@@ -195,6 +195,25 @@ U8 *lex_file_text(const U8 *abs_name, I64 *_size, SrcDoc **_doc) {
   return lex_doc_text(src, size, _size, _doc);
 }
 
+/* The text of a file, src, comes next. */
+static CLexFile *attach_text(CCmpCtrl *cc, const U8 *abs_filename, U8 *src, SrcDoc *d) {
+  LexBackupLastChar(cc);
+  CLexFile *tmpf = LexFilePush(cc);
+  tmpf->full_name = StrNew(abs_filename, NULL);
+  tmpf->line_num = 1;
+  tmpf->flags = LFSF_TEXT_DOC;
+  tmpf->doc = (CDoc *)d;
+  tmpf->buf = tmpf->buf_ptr = tmpf->line_start = cc->cur_buf_ptr = src;
+  return tmpf;
+}
+
+/* The same, of size bytes and with its bins. */
+CLexFile *lex_attach(CCmpCtrl *cc, const U8 *abs_filename, U8 *src, I64 size) {
+  SrcDoc *d;
+  lex_doc_text(src, size, NULL, &d);
+  return attach_text(cc, abs_filename, src, d);
+}
+
 /* The first file of cc is such text, of size bytes. */
 void lex_doc_attach(CCmpCtrl *cc, I64 size) {
   CLexFile *f = cc->lex_include_stk;
@@ -214,13 +233,7 @@ void LexAttachFile(CCmpCtrl *cc, const U8 *abs_filename) {
     U8 *msg = MStrPrint((U8 *)"File not found: %s ", abs_filename);
     LexExcept(cc, msg);
   }
-  LexBackupLastChar(cc);
-  CLexFile *tmpf = LexFilePush(cc);
-  tmpf->full_name = StrNew(abs_filename, NULL);
-  tmpf->line_num = 1;
-  tmpf->flags = LFSF_TEXT_DOC;
-  tmpf->doc = (CDoc *)d;
-  tmpf->buf = tmpf->buf_ptr = tmpf->line_start = cc->cur_buf_ptr = src;
+  attach_text(cc, abs_filename, src, d);
 }
 
 /* ------------------------------------------------------------ live docs
@@ -469,6 +482,47 @@ static U8 *doldoc_cmd_end(U8 *src) {
   return *p == '$' && !quoted ? p : NULL;
 }
 
+/* The bin of another file that v names, BP="FILE,NUM" or BP="FILE,TAG", as
+ * DocBinPtrRst() finds it.  Its data is the caller's to free.  FALSE: there
+ * is none. */
+static Bool bin_elsewhere(const U8 *v, const U8 *end, SrcBin *b) {
+  U8 *all = doldoc_unquote(v, end, NULL), *name = StrNew(all, NULL), *which = StrNew(all, NULL);
+  StrLastRem(name, (U8 *)",", which);
+  U8 *abs = FileNameAbs(name, 0);
+  SrcDoc *d;
+  U8 *text = lex_file_text(abs, NULL, &d);
+  Bool found = FALSE;
+  if (text) {
+    I64 num = Str2I64(which, 10, NULL);
+    for (U8 *s = text; num <= 0 && *which && (s = (U8 *)strchr((char *)s, '$')); s++) {
+      U8 *e = doldoc_cmd_end(s);
+      if (!e) continue;
+      const U8 *tag = memchr(s, ',', e - s), *n = doldoc_arg(s + 1, e, "BI");
+      if (n && tag[1] == '"') {
+        U8 *t = doldoc_unquote(tag + 1, e, NULL);
+        if (!StrCmp(t, which)) num = Str2I64(n, 10, NULL);
+        Free(t);
+      }
+      s = e;
+    }
+    const SrcBin *from = srcdoc_bin(d, num);
+    if (from) {
+      *b = *from;
+      b->data = MAlloc(b->size ? b->size : 1, NULL);
+      memcpy(b->data, from->data, b->size);
+      found = TRUE;
+    }
+    srcdoc_free(d);
+    Free(text);
+  }
+  if (lint_on && !found) lint(114, "There is no bin \"%s\"", all);
+  Free(abs);
+  Free(which);
+  Free(name);
+  Free(all);
+  return found;
+}
+
 /* Handle the DolDoc command from src to end.  Returns a char/token to
  * deliver, or -1 to continue reading. */
 static I64 lex_doldoc_cmd(CCmpCtrl *cc, CLexFile *tmpf, U8 *src, U8 *end) {
@@ -499,9 +553,10 @@ static I64 lex_doldoc_cmd(CCmpCtrl *cc, CLexFile *tmpf, U8 *src, U8 *end) {
     return -1;
   }
   if (len >= 2 && cmd[0] == 'I' && (cmd[1] == 'B' || cmd[1] == 'S')) {
-    const U8 *v = doldoc_arg(cmd, end, "BI");
+    const U8 *v = doldoc_arg(cmd, end, "BI"), *other = doldoc_arg(cmd, end, "BP");
     I64 num = v ? Str2I64(v, 10, NULL) : -1;
-    SrcBin *b = srcdoc_bin((SrcDoc *)tmpf->doc, num);
+    SrcBin far = {0}, *b = !other ? srcdoc_bin((SrcDoc *)tmpf->doc, num) : bin_elsewhere(other, end, &far) ? &far : NULL;
+    if (lint_on && v && !other && !b) lint(114, "The file has no bin %ld", (long)num);
     if (cmd[1] == 'B') {
       Free(cc->cur_str);
       cc->cur_str = NULL;
@@ -511,9 +566,11 @@ static I64 lex_doldoc_cmd(CCmpCtrl *cc, CLexFile *tmpf, U8 *src, U8 *end) {
         memcpy(cc->cur_str, b->data, b->size);
         cc->cur_str_len = b->size;
       }
+      Free(far.data);
       return TK_INS_BIN;
     } else {
       cc->cur_i64 = b ? b->size : 0;
+      Free(far.data);
       return TK_INS_BIN_SIZE;
     }
   }
@@ -553,7 +610,8 @@ static I64 next_char(CCmpCtrl *cc) {
               if (r < 0) continue;
               cc->last_U16 = r;
               return r;
-            }
+            } else if (lint_on)
+              lint_lone_dollar(tmpf, src);
           }
           break;
         case CH_CURSOR:
@@ -584,11 +642,19 @@ static I64 next_char(CCmpCtrl *cc) {
         return ch2;
       }
     }
+    if (lint_on && lint_holds(tmpf)) return cc->last_U16 = TK_EOF;
+    const Bool ends = lint_on && tmpf->next && lint_file_end(tmpf);
     if (tmpf->next) {
       tmpf = LexFilePop(cc);
       cc->cur_buf_ptr = tmpf->buf_ptr;
       cc->flags &= ~CCF_USE_LAST_U16;
-      if ((cc->last_U16 = tmpf->last_U16)) return cc->last_U16;
+      cc->last_U16 = tmpf->last_U16;
+      if (ends) {                          /* in the middle of something, which ends with it */
+        if (cc->last_U16) cc->flags |= CCF_USE_LAST_U16;
+        Lex(cc);
+        throw_ex(CH8("Compiler"), TRUE);
+      }
+      if (cc->last_U16) return cc->last_U16;
       continue;
     }
     if (cc->flags & CCF_PMT && lex_cmd_line_pmt) {
@@ -726,6 +792,7 @@ void LexPutPos(CCmpCtrl *cc) {
 }
 
 void LexExcept(CCmpCtrl *cc, const U8 *str) {
+  if (lint_on) lint_except(cc, str);
 #ifdef TOS_RT                   /* a program has no boot phase */
   const Bool boot = FALSE;
 #else
@@ -751,6 +818,10 @@ void cmp_print_warn(const char *fmt, I64 a, I64 b, I64 c, I64 d) {
 }
 
 void UnusedExternWarning(CCmpCtrl *cc, CHashClass *tmpc) {
+  if (lint_on) {
+    lint(315, "Nothing used the extern of '%s'", tmpc->str);
+    return;
+  }
   cmp_print_warn("Unused extern '%s'\n", (I64)tmpc->str, 0, 0, 0);
   cc->warning_cnt++;
 }
@@ -761,6 +832,10 @@ void ParenWarning(CCmpCtrl *cc) {
 }
 
 void LexWarn(CCmpCtrl *cc, const U8 *str) {
+  if (lint_on) {
+    lint_warned(cc, str);
+    return;
+  }
   if (str) lex_print_warn(str);
   if (cc->htc.fun) {
     Print((U8 *)"in fun '%s'.\n", cc->htc.fun->str);
@@ -855,6 +930,7 @@ static I64 LexInStr(CCmpCtrl *cc, U8 *buf, I64 size, Bool *done) {
           buf[i++] = j;
           break;
         default:
+          if (lint_on) lint_escape(cc, ch);
           cc->flags |= CCF_USE_LAST_U16;
           buf[i++] = '\\';
       }
@@ -929,10 +1005,20 @@ static Bool define_endless(CCmpCtrl *cc, const U8 *text) {
   return FALSE;
 }
 
+/* tos lint: the #define that is being read never comes to its end.  Its name
+ * is left, as that of nothing. */
+static void define_drop(CCmpCtrl *cc) {
+  while (cc->lex_include_stk->flags & LFSF_DEFINE && cc->lex_include_stk->next) {
+    CLexFile *f = LexFilePop(cc);
+    cc->cur_buf_ptr = f->buf_ptr;
+    cc->flags &= ~CCF_USE_LAST_U16;
+    if ((cc->last_U16 = f->last_U16)) cc->flags |= CCF_USE_LAST_U16;
+  }
+}
+
 /* ------------------------------------------------------------ Lex */
 
-static Bool lex_skip_cond(CCmpCtrl *cc, I64 j, Bool stop_at_else);
-
+static Bool skip_cond(CCmpCtrl *cc, LintPos at, I64 j, Bool stop_at_else);
 
 /* cur_str gets an identifier, with its 0: n chars.  It has a block of its
  * own, which anybody can take; most often that is still there. */
@@ -944,19 +1030,24 @@ static void cur_ident(CCmpCtrl *cc, const U8 *st, I64 n) {
 I64 Lex(CCmpCtrl *cc) {
   I64 i, j, k, l, ch, defs = 0;
   CHash *tmph;
-  Bool str_done, neg_e, fix = fix_on(cc, FIX_FLOAT_LITERALS);
+  Bool str_done, neg_e, fix = fix_on(cc, FIX_FLOAT_LITERALS), nested;     /* nested: the token comes from a Lex() in here */
+  LintPos hash, before;               /* tos lint: the #, and the end of the token before this one */
   U8 buf[STR_LEN];
   DecNum num;
   num.n = num.e = 0;
   IRQ_POLL();                         /* a file can be long, and a macro without end */
   cc->last_line_num = cc->lex_include_stk->line_num;
+  if (lint_on) before = lint_token_ends(cc);
   while (TRUE) {
   lex_cont:
+    nested = FALSE;
     if (IN_BUF(cc))
       while (*cc->cur_buf_ptr == ' ' || *cc->cur_buf_ptr == '\t') cc->cur_buf_ptr++;
     ch = get_char(cc);
+    if (lint_on) lint_token(cc);
     switch (ch) {
       case 0:
+        if (lint_on) lint_end = before;
         return cc->token = TK_EOF;
       case TK_SUPERSCRIPT: ch = '>'; goto lex_ident;
       case TK_SUBSCRIPT: ch = '<'; goto lex_ident;
@@ -980,9 +1071,15 @@ I64 Lex(CCmpCtrl *cc) {
             while (i < STR_LEN && plain_char[*s] && Bt(cc->char_bmp_alpha_numeric, *s)) buf[i++] = *s++;
             cc->cur_buf_ptr = (U8 *)s;
           }
-          if (i >= STR_LEN)
-            LexExcept(cc, (U8 *)"Ident limited to STR_LEN chars at ");
-          else if (!(ch = get_char(cc)))
+          if (i >= STR_LEN) {
+            if (!lint_on) LexExcept(cc, (U8 *)"Ident limited to STR_LEN chars at ");
+            lint(104, "A name can't have more than %d characters", STR_LEN - 1);
+            i--;                   /* the first of them are its name */
+            do ch = get_char(cc);
+            while (ch && ch < 256 && Bt(cc->char_bmp_alpha_numeric, ch));
+            cc->flags |= CCF_USE_LAST_U16;
+            break;
+          } else if (!(ch = get_char(cc)))
             break;
           else if (ch < 256 && Bt(cc->char_bmp_alpha_numeric, ch))
             buf[i++] = ch;
@@ -1009,12 +1106,18 @@ I64 Lex(CCmpCtrl *cc) {
           tmph = HashFind(buf, cc->htc.hash_table_lst, cc->htc.hash_mask, 1);
         j = tmph ? tmph->type : 0;
         if (j & HTT_DEFINE_STR && !(cc->flags & CCF_NO_DEFINES)) {
-          if (++defs > 1000000 || define_endless(cc, ((CHashDefineStr *)tmph)->data)) {
+          if (++defs > 1000000 || define_endless(cc, ((CHashDefineStr *)tmph)->data) || (lint_on && lint_endless())) {
             cur_ident(cc, buf, i);
             cc->token = TK_IDENT;
-            LexExcept(cc, (U8 *)"Endless #define at ");
+            if (!lint_on) LexExcept(cc, (U8 *)"Endless #define at ");
+            lint(208, "The #define of '%s' leads to itself", tmph->str);
+            define_drop(cc);
+            cc->hash_entry = NULL;
+            cc->local_var_entry = NULL;
+            goto lex_end;
           }
-          LexIncludeStr(cc, tmph->str, StrNew(((CHashDefineStr *)tmph)->data, NULL), FALSE);
+          U8 *text = lint_on ? lint_define(cc, tmph) : NULL;
+          LexIncludeStr(cc, tmph->str, text ? text : StrNew(((CHashDefineStr *)tmph)->data, NULL), FALSE);
           cc->lex_include_stk->flags |= LFSF_DEFINE;
         } else {
           cc->hash_entry = (CHashGeneric *)tmph;
@@ -1121,6 +1224,7 @@ I64 Lex(CCmpCtrl *cc) {
         }
         break;
       case '"': {
+        if (lint_on) lint_hold(102, "This string");
         cc->flags |= CCF_IN_QUOTES;
         U8 *buf2 = NULL;
         I64 room = i = 0;
@@ -1133,14 +1237,16 @@ I64 Lex(CCmpCtrl *cc) {
         renew(&cc->cur_str, str_fit(buf2, i, room));
         cc->cur_str_len = i;
         cc->flags &= ~CCF_IN_QUOTES;
+        if (lint_on) lint_release(cc, !cc->last_U16);
         cc->token = TK_STR;
         goto lex_end;
       }
       case '\'':
         if (cc->flags & CCF_NO_CHAR_CONST) break;
+        if (lint_on) lint_hold(103, "This character constant");
         k = 0;
         for (j = 0; j < 8; j++) {
-          if (!(ch = get_char(cc)) || ch == '\'') break;
+          if (!(ch = get_char(cc)) || ch == '\'' || (lint_on && ch == '\n')) break;
           U8 v;
           if (ch == '\\') {
             switch (ch = get_char(cc)) {
@@ -1171,6 +1277,7 @@ I64 Lex(CCmpCtrl *cc) {
                 v = i;
                 break;
               default:
+                if (lint_on) lint_escape(cc, ch);
                 v = '\\';
                 cc->flags |= CCF_USE_LAST_U16;
             }
@@ -1182,7 +1289,8 @@ I64 Lex(CCmpCtrl *cc) {
             v = ch;
           k |= (I64)v << (8 * j);
         }
-        if (ch != '\'' && (ch = get_char(cc)) && ch != '\'')
+        if (lint_on) lint_char_end(cc, ch);
+        else if (ch != '\'' && (ch = get_char(cc)) && ch != '\'')
           LexExcept(cc, (U8 *)"Char const limited to 8 chars at ");
         cc->cur_i64 = k;
         cc->token = TK_CHAR_CONST;
@@ -1192,12 +1300,24 @@ I64 Lex(CCmpCtrl *cc) {
           cc->token = ch;
           goto lex_end;
         }
-        if (Lex(cc) != TK_IDENT) goto lex_end;
-        if (!(tmph = (CHash *)cc->hash_entry)) goto lex_end;
-        if (!(tmph->type & HTT_KEYWORD)) goto lex_end;
+        if (lint_on) hash = lint_pos;
+        nested = TRUE;
+        Lex(cc);
+        tmph = cc->token == TK_IDENT ? (CHash *)cc->hash_entry : NULL;
+        if (!tmph || !(tmph->type & HTT_KEYWORD)) {
+          if (lint_on) goto lex_directive;
+          goto lex_end;
+        }
         switch (i = ((CHashGeneric *)tmph)->user_data0) {
           case KW_INCLUDE: {
-            if (Lex(cc) != TK_STR) goto lex_end;
+            if (Lex(cc) != TK_STR) {
+              if (lint_on && !lint_directive(cc, hash, 209, "#include needs a file name in \"\"")) break;
+              goto lex_end;
+            }
+            if (lint_on) {
+              lint_include(cc);
+              break;
+            }
             U8 *fbuf = ExtDft(cc->cur_str, (U8 *)"HC");
             U8 *buf2 = FileNameAbs(fbuf, 0);
             Free(fbuf);
@@ -1207,7 +1327,14 @@ I64 Lex(CCmpCtrl *cc) {
           }
           case KW_DEFINE:
             cc->flags |= CCF_NO_DEFINES;
-            if (Lex(cc) == TK_IDENT) {
+            Lex(cc);
+            if (lint_on && (cc->token != TK_IDENT || lint_pos.line != hash.line)) {
+              cc->flags &= ~CCF_NO_DEFINES;
+              if (!lint_directive(cc, hash, 203, "#define needs a name")) break;
+              goto lex_end;
+            }
+            if (cc->token == TK_IDENT) {
+              if (lint_on) lint_define_name(cc);
               CHashDefineStr *d = (CHashDefineStr *)CAlloc(sizeof(CHashDefineStr), NULL);
               d->str = cc->cur_str;
               cc->cur_str = NULL;
@@ -1284,7 +1411,8 @@ I64 Lex(CCmpCtrl *cc) {
               goto lex_end;
             }
           lex_else:
-            if (lex_skip_cond(cc, 1, FALSE)) goto lex_end;
+            if (lint_on && lint_cond(hash, COND_ELSE, FALSE)) break;
+            if (skip_cond(cc, hash, 1, FALSE)) goto lex_end;
             break;
           case KW_IF:
             if (cc->flags & CCF_IN_IF) {
@@ -1297,8 +1425,13 @@ I64 Lex(CCmpCtrl *cc) {
               cc->flags &= ~CCF_IN_IF;
               goto lex_end;
             }
-            if (LexExpression(cc)) {
+            i = lint_on ? lint_if(cc, hash) : LexExpression(cc);
+            if (i) {
               cc->flags &= ~CCF_IN_IF;
+              if (lint_on) {
+                lint_cond(hash, COND_OPEN, lint_unknown);
+                hash = lint_pos;
+              }
               switch (cc->token) {
                 case TK_IF: goto lex_if;
                 case TK_IFDEF: goto lex_ifdef;
@@ -1306,7 +1439,9 @@ I64 Lex(CCmpCtrl *cc) {
                 case TK_IFAOT: goto lex_ifaot;
                 case TK_IFJIT: goto lex_ifjit;
                 case TK_ELSE: goto lex_else;
-                case TK_ENDIF: goto lex_cont;
+                case TK_ENDIF:
+                  if (lint_on) lint_cond(hash, COND_END, FALSE);
+                  goto lex_cont;
                 default: goto lex_end;
               }
             } else {
@@ -1317,8 +1452,9 @@ I64 Lex(CCmpCtrl *cc) {
                   j = 2;
                 else
                   j = 1;
-                if (lex_skip_cond(cc, j, TRUE)) goto lex_end;
-              }
+                if (skip_cond(cc, hash, j, TRUE)) goto lex_end;
+              } else if (lint_on && cc->token == TK_ELSE)
+                lint_cond(hash, COND_OTHER, FALSE);
             }
             break;
           case KW_IFDEF:
@@ -1333,10 +1469,18 @@ I64 Lex(CCmpCtrl *cc) {
               goto lex_end;
             }
             cc->flags &= ~CCF_NO_DEFINES;
+            if (lint_on && cc->token != TK_IDENT) goto lex_no_name;
             if (cc->token != TK_IDENT) goto lex_end;
-            if (cc->hash_entry || cc->local_var_entry) goto lex_cont;
-            if (lex_skip_cond(cc, 1, TRUE)) goto lex_end;
+            if (cc->hash_entry || cc->local_var_entry) goto lex_in;
+            if (skip_cond(cc, hash, 1, TRUE)) goto lex_end;
             break;
+          lex_in:                  /* the branch is not skipped */
+            if (lint_on) lint_cond(hash, COND_OPEN, FALSE);
+            goto lex_cont;
+          lex_no_name:
+            lint_cond(hash, COND_OPEN, TRUE);
+            if (!lint_directive(cc, hash, 201, "This needs a name")) break;
+            goto lex_end;
           case KW_IFNDEF:
             if (cc->flags & CCF_IN_IF) {
               cc->token = TK_IFNDEF;
@@ -1349,9 +1493,10 @@ I64 Lex(CCmpCtrl *cc) {
               goto lex_end;
             }
             cc->flags &= ~CCF_NO_DEFINES;
+            if (lint_on && cc->token != TK_IDENT) goto lex_no_name;
             if (cc->token != TK_IDENT) goto lex_end;
-            if (!cc->hash_entry && !cc->local_var_entry) goto lex_cont;
-            if (lex_skip_cond(cc, 1, TRUE)) goto lex_end;
+            if (!cc->hash_entry && !cc->local_var_entry) goto lex_in;
+            if (skip_cond(cc, hash, 1, TRUE)) goto lex_end;
             break;
           case KW_IFAOT:
             if (cc->flags & CCF_IN_IF) {
@@ -1359,8 +1504,8 @@ I64 Lex(CCmpCtrl *cc) {
               goto lex_end;
             }
           lex_ifaot:
-            if (cc->flags & CCF_AOT_COMPILE) goto lex_cont;
-            if (lex_skip_cond(cc, 1, TRUE)) goto lex_end;
+            if (cc->flags & CCF_AOT_COMPILE) goto lex_in;
+            if (skip_cond(cc, hash, 1, TRUE)) goto lex_end;
             break;
           case KW_IFJIT:
             if (cc->flags & CCF_IN_IF) {
@@ -1368,18 +1513,20 @@ I64 Lex(CCmpCtrl *cc) {
               goto lex_end;
             }
           lex_ifjit:
-            if (!(cc->flags & CCF_AOT_COMPILE)) goto lex_cont;
-            if (lex_skip_cond(cc, 1, TRUE)) goto lex_end;
+            if (!(cc->flags & CCF_AOT_COMPILE)) goto lex_in;
+            if (skip_cond(cc, hash, 1, TRUE)) goto lex_end;
             break;
           case KW_ENDIF:
             if (cc->flags & CCF_IN_IF) {
               cc->token = TK_ENDIF;
               goto lex_end;
             }
+            if (lint_on) lint_cond(hash, COND_END, FALSE);
             break;
           case KW_ASSERT:
             if (!Lex(cc)) goto lex_end;
-            if (!LexExpression(cc)) LexWarn(cc, (U8 *)"Assert Failed ");
+            if (lint_on) lint_assert(cc, hash);
+            else if (!LexExpression(cc)) LexWarn(cc, (U8 *)"Assert Failed ");
             goto lex_end;
           case KW_EXE:
             if (!Lex(cc)) goto lex_end;
@@ -1389,11 +1536,11 @@ I64 Lex(CCmpCtrl *cc) {
             prs_stream_blk(cc);
             goto lex_end;
           case KW_HELP_INDEX:
-            if (Lex(cc) != TK_STR) goto lex_end;
+            if (Lex(cc) != TK_STR) goto lex_no_str;
             renew(&cc->cur_help_idx, LexExtStr(cc, NULL, FALSE));
             break;
           case KW_HELP_FILE: {
-            if (Lex(cc) != TK_STR) goto lex_end;
+            if (Lex(cc) != TK_STR) goto lex_no_str;
             CHashSrcSym *hs = (CHashSrcSym *)CAlloc(sizeof(CHashSrcSym), NULL);
             U8 *fbuf = ExtDft(cc->cur_str, (U8 *)"DD");
             hs->str = FileNameAbs(fbuf, 0);
@@ -1405,6 +1552,13 @@ I64 Lex(CCmpCtrl *cc) {
             HashAdd((CHash *)hs, cc->htc.glbl_hash_table);
             break;
           }
+          lex_no_str:
+            if (lint_on && !lint_directive(cc, hash, 201, "This needs a string")) break;
+            goto lex_end;
+          default:
+            if (!lint_on) break;
+          lex_directive:
+            if (lint_directive(cc, hash, 201, NULL)) goto lex_end;
         }
         break;
       case '\n':
@@ -1454,6 +1608,10 @@ I64 Lex(CCmpCtrl *cc) {
             if (ch == '$') {
               cc->token = '$';
               goto lex_end;
+            } else if (ch && lint_on) {
+              lint_lost_code(cc);
+              cc->flags |= CCF_USE_LAST_U16;
+              goto lex_cont;
             } else if (ch) {
               do ch = get_char(cc);
               while (ch && ch != '$');
@@ -1476,25 +1634,30 @@ I64 Lex(CCmpCtrl *cc) {
           if ((i & 0xFFFF) == j) {
             i >>= 16;
             if (!i) { /* block comment, nests */
+              if (lint_on) lint_hold(101, "This comment");
               j = 1;
               do {
-                if (!(ch = get_char(cc))) return cc->token = TK_EOF;
+                if (!(ch = get_char(cc))) goto comment_eof;
               lex_check_comment:
                 if (ch == '*') {
-                  if (!(ch = get_char(cc))) return cc->token = TK_EOF;
+                  if (!(ch = get_char(cc))) goto comment_eof;
                   if (ch == '/')
                     j--;
                   else
                     goto lex_check_comment;
                 } else if (ch == '/') {
-                  if (!(ch = get_char(cc))) return cc->token = TK_EOF;
+                  if (!(ch = get_char(cc))) goto comment_eof;
                   if (ch == '*')
                     j++;
                   else
                     goto lex_check_comment;
                 }
               } while (j);
+              if (lint_on) lint_release(cc, FALSE);
               goto lex_cont;
+            comment_eof:
+              if (lint_on) lint_release(cc, TRUE);
+              return cc->token = TK_EOF;
             } else {
               cc->token = i;
               goto lex_end;
@@ -1534,36 +1697,51 @@ I64 Lex(CCmpCtrl *cc) {
           goto lex_end;
         }
       default:
+        if (lint_on) lint_bad_char(ch);
         break;
     }
   }
 lex_end:
+  if (lint_on) {
+    lint_end = before;
+    if (!nested) lint_token_got(cc);
+    else if (TK_IF <= cc->token && cc->token <= TK_ELSE) lint_pos = hash;
+  }
   get_char(cc);
   cc->flags |= CCF_USE_LAST_U16;
   return cc->token;
 }
 
-/* Skip a false #if/#ifdef branch.  j is the nesting depth to unwind. */
-/* Skip source until the matching #endif (or #else).  TRUE at end of file. */
-static Bool lex_skip_cond(CCmpCtrl *cc, I64 j, Bool stop_at_else) {
+/* Skip a false #if/#ifdef branch, to its #endif (or #else): so many are to
+ * come, j.  TK_EOF: the file ends before that. */
+static I64 lex_skip_cond(CCmpCtrl *cc, I64 j, Bool stop_at_else) {
   I64 ch, i;
   do {
     if ((ch = LexGetChar(cc))) {
       if (ch == '#') {
-        if (!Lex(cc)) return TRUE;
+        if (!Lex(cc)) return TK_EOF;
         i = PrsKeyWord(cc);
         if (i == KW_IF || i == KW_IFDEF || i == KW_IFNDEF || i == KW_IFAOT || i == KW_IFJIT)
           j++;
         else if (i == KW_ENDIF)
           j--;
         else if (stop_at_else && i == KW_ELSE && j == 1)
-          break;
+          return TK_ELSE;
       }
-    } else {
-      cc->token = TK_EOF;
-      return TRUE;
-    }
+    } else
+      return cc->token = TK_EOF;
   } while (j);
+  return TK_ENDIF;
+}
+
+/* TRUE at the end of the file.  at: the directive. */
+static Bool skip_cond(CCmpCtrl *cc, LintPos at, I64 j, Bool stop_at_else) {
+  if (!lint_on) return lex_skip_cond(cc, j, stop_at_else) == TK_EOF;
+  lint_skipping(TRUE);
+  const I64 end = lex_skip_cond(cc, j, stop_at_else);
+  lint_skipping(FALSE);
+  if (end == TK_ELSE) lint_cond(at, COND_OTHER, FALSE);
+  else if (end == TK_EOF) lint_at(at, 202, "This has no #endif");
   return FALSE;
 }
 

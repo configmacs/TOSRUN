@@ -22,6 +22,8 @@ U8 *prs_str_const(const U8 *s, I64 len) {
  * at zero otherwise, as TempleOS does that of a module.  With data_heap it
  * can have more than 2 GB. */
 static U8 *var_data_new(CCmpCtrl *cc, I64 size, Bool data_heap) {
+  static U8 none[8];
+  if (lint_on) return none;
   CTask *heap = data_heap ? NULL : CODE_TASK;
   if (MODULE(cc)) return CAlloc(size, heap);
   U8 *r = sys_heap_init_flag ? MAlloc(size, heap) : CAlloc(size, heap);
@@ -85,6 +87,10 @@ void hash_src_file_set(CCmpCtrl *cc, CHashSrcSym *h, I64 line_offset) {
 I64 eval_expr(CCmpCtrl *cc, I64 *_type) {
   I64 type = RT_I64;
   U8 *code = LexExpression2Bin(cc, &type);
+  if (lint_on) {
+    if (_type) *_type = type;
+    return lint_result;
+  }
   if (!code) throw_(CH8("Compiler"));
   if (obj_on) obj_ready(cc, code_obj);
   I64 r = hc_call_code(code);
@@ -147,19 +153,39 @@ static I64 prs_reg(CCmpCtrl *cc) {
 
 /* ------------------------------------------------------------ types */
 
+/* The type that the compiler is at. */
+static CHashClass *type_here(CCmpCtrl *cc) {
+  CHashClass *t = cc->token == TK_IDENT ? (CHashClass *)cc->hash_entry : NULL;
+  if (t && t->type & (HTT_CLASS | HTT_INTERNAL_TYPE)) return t;
+  if (lint_on) return lint_type(cc);
+  LexExcept(cc, (U8 *)"Expecting type at ");
+  return NULL;
+}
+
+static Bool dim_unknown;          /* tos lint: a size in the last [] can't be known */
+
 static void prs_array_dims(Prs *p, I64 mode, CArrayDim *dim) {
   CCmpCtrl *cc = p->cc;
   dim->next = NULL;
   dim->cnt = 0;
   dim->total_cnt = 1;
+  if (lint_on) dim_unknown = FALSE;
   if (cc->token != '[') return;
-  if (MODE1(mode) == PRS1B_FUN_ARG) LexExcept(cc, (U8 *)"No arrays in fun args at ");
+  if (MODE1(mode) == PRS1B_FUN_ARG) SOFT(cc, 306, "No arrays in fun args at ");
   do {
     I64 j;
+    LintPos at;
     if (Lex(cc) == ']' && !dim->next)
       j = -1;                       /* [] : size from the initializer */
-    else if ((j = LexExpressionI64(cc)) < 0)
-      LexExcept(cc, (U8 *)"Invalid array size at ");
+    else {
+      if (lint_on) at = lint_pos;
+      if ((j = LexExpressionI64(cc)) < 0 && !lint_on) LexExcept(cc, (U8 *)"Invalid array size at ");
+      if (lint_on && (lint_unknown || j < 0)) {
+        if (j < 0) lint_at(at, 305, "The size of this array is %ld", (long)j);
+        dim_unknown = TRUE;
+        j = 1;
+      }
+    }
     CArrayDim *d = MAlloc(sizeof(CArrayDim), NULL);
     d->next = NULL;
     CArrayDim *d1 = dim;
@@ -184,10 +210,16 @@ CHashClass *prs_type(Prs *p, CHashClass **_tmpc1, I64 *_mode, CMemberLst *m, U8 
   CHashClass *tmpc1 = *_tmpc1, *tmpc2;
   CHashFun *fun_ptr = NULL;
   CHashExport *tmpex = NULL;
+  if (lint_on) lint_name = lint_pos;
 pt_start:
   if (!tmpc1 || !(tmpc1->type & (HTT_CLASS | HTT_INTERNAL_TYPE))) LexExcept(cc, (U8 *)"Invalid class at ");
   ptr_stars_cnt = 0;
   while (cc->token == '*') {
+    if (lint_on && ptr_stars_cnt == PTR_STARS_NUM) {
+      lint(303, "This is the star number %d of the type, and one more than there can be", PTR_STARS_NUM + 1);
+      while (Lex(cc) == '*');
+      break;
+    }
     Lex(cc);
     tmpc1++;
     if (++ptr_stars_cnt > PTR_STARS_NUM) LexExcept(cc, (U8 *)"Too many *'s at ");
@@ -203,14 +235,15 @@ pt_start:
     goto pt_start;
   }
   if (cc->token == '(') {
-    if (Lex(cc) != '*') LexExcept(cc, (U8 *)"Expecting '*' at ");
+    if (Lex(cc) != '*') ERR(cc, 304, "Expecting '*' at ");
     ptr_stars_cnt = 1;
     while (Lex(cc) == '*') ptr_stars_cnt++;
-    if (ptr_stars_cnt > PTR_STARS_NUM) LexExcept(cc, (U8 *)"Too many *'s at ");
+    if (ptr_stars_cnt > PTR_STARS_NUM) ERR(cc, 303, "Too many *'s at ");
   } else
     ptr_stars_cnt = -1;
   if (_ident) {
     if (cc->token == TK_IDENT) {
+      if (lint_on) lint_name = lint_pos;
       tmpex = (CHashExport *)cc->hash_entry;
       *_ident = cc->cur_str;
       cc->cur_str = NULL;
@@ -223,21 +256,26 @@ pt_start:
         *_ident = StrNew((U8 *)"_anon_", NULL);
         if (m) m->flags |= MLF_NO_UNUSED_WARN;
       } else
-        LexExcept(cc, (U8 *)"Expecting identifier at ");
+        ERR(cc, 302, "Expecting identifier at ");
     }
   }
   if (ptr_stars_cnt >= 0) {
-    if (cc->token != ')') LexExcept(cc, (U8 *)"Missing ')' at ");
-    if (Lex(cc) != '(') LexExcept(cc, (U8 *)"Expecting '(' at ");
+    if (cc->token != ')') ERR(cc, 304, "Missing ')' at ");
+    if (Lex(cc) != '(') ERR(cc, 304, "Expecting '(' at ");
+    LintPos at;
+    if (lint_on) at = lint_name;
     fun_ptr = prs_fun_join(p, tmpc1, NULL, fsp_flags) + ptr_stars_cnt;
+    if (lint_on) lint_name = at;
     tmpc1 = ht_types[RT_PTR] + ptr_stars_cnt;
   }
   prs_array_dims(p, mode, dim);
   tmpc2 = OptClassFwd(tmpc1);
   if (tmpc2->ptr_stars_cnt) {
     tmpc2 -= tmpc2->ptr_stars_cnt;
-    if (tmpc2->type & HTT_INTERNAL_TYPE && !tmpc2->size)
-      LexWarn(cc, (U8 *)"use \"U8 *\" instead of \"U0 *\" at ");
+    if (tmpc2->type & HTT_INTERNAL_TYPE && !tmpc2->size) {
+      if (lint_on) lint_at(lint_name, 311, "Use U8 * instead of U0 *");
+      else LexWarn(cc, (U8 *)"use \"U8 *\" instead of \"U0 *\" at ");
+    }
   }
   if (_mode) *_mode = mode;
   if (_fun_ptr) *_fun_ptr = fun_ptr;
@@ -250,7 +288,7 @@ static void prs_var_lst(Prs *p, CHashClass *tmpc, I64 mode, I64 union_base);
 CHashClass *prs_class(Prs *p, I64 keyword, I64 fsp_flags, Bool is_extern) {
   CCmpCtrl *cc = p->cc;
   CHashClass *tmpc, *base_class;
-  if (cc->token != TK_IDENT) LexExcept(cc, (U8 *)"Expecting identifier at ");
+  if (cc->token != TK_IDENT) ERR(cc, 302, "Expecting identifier at ");
   if (is_extern) {
     tmpc = cls_new();
     tmpc->str = cc->cur_str;
@@ -284,16 +322,24 @@ CHashClass *prs_class(Prs *p, I64 keyword, I64 fsp_flags, Bool is_extern) {
   tmpc->use_cnt = 0;
   hash_src_file_set(cc, (CHashSrcSym *)tmpc, cc->last_U16 == '\n' ? -1 : 0);
   if (Lex(cc) == ':') {
-    if (Lex(cc) != TK_IDENT || !(base_class = (CHashClass *)cc->hash_entry) || !(base_class->type & HTT_CLASS))
-      LexExcept(cc, (U8 *)"Invalid class at ");
-    if (Lex(cc) == ',') LexExcept(cc, (U8 *)"Only one base class allowed at this time at ");
+    if (Lex(cc) != TK_IDENT || !(base_class = (CHashClass *)cc->hash_entry) || !(base_class->type & HTT_CLASS)) {
+      if (!lint_on) LexExcept(cc, (U8 *)"Invalid class at ");
+      base_class = lint_type(cc);
+    }
+    if (Lex(cc) == ',') {
+      SOFT(cc, 308, "Only one base class allowed at this time at ");
+      while (cc->token && cc->token != '{' && cc->token != ';') Lex(cc);
+    }
     tmpc->base_class = base_class;
     tmpc->size += base_class->size;
   }
+  base_class = tmpc->base_class;
+  if (lint_on) tmpc->base_class = lint_any;      /* until it is complete: nobody knows what else it has */
   if (keyword == KW_UNION)
     prs_var_lst(p, tmpc, PRS0_NULL | PRS1_CLASS | PRSF_UNION, 0);
   else
     prs_var_lst(p, tmpc, PRS0_NULL | PRS1_CLASS, 0);
+  tmpc->base_class = base_class;
   tmpc->size += tmpc->neg_offset;
   return tmpc;
 }
@@ -389,9 +435,10 @@ static void prs_var_lst(Prs *p, CHashClass *tmpc, I64 mode, I64 union_base) {
       prs_dot_dot_dot(p, (CHashFun *)tmpc, reg);
       goto done;
     }
+    k = PrsKeyWord(cc);
+    if (lint_on && k != KW_UNION) cc->hash_entry = (CHashGeneric *)type_here(cc);
     CHash *tmph = cc->token == TK_IDENT ? (CHash *)cc->hash_entry : NULL;
     if (!tmph) LexExcept(cc, (U8 *)"Expecting type at ");
-    k = PrsKeyWord(cc);
     if (k == KW_UNION) {
       Lex(cc);
       prs_var_lst(p, tmpc, mode | PRSF_UNION, tmpc->size);
@@ -425,6 +472,7 @@ static void prs_var_lst(Prs *p, CHashClass *tmpc, I64 mode, I64 union_base) {
     m->member_class = prs_type(p, &tmpc1, &mode2, m, &m->str, &m->fun_ptr, NULL, &m->dim, 0);
     if (m->fun_ptr) m->flags |= MLF_FUN;
     member_add(cc, m, tmpc, first ? MODE1(mode) : PRS1B_NULL);
+    if (lint_on) lint_var(m);
     tmpc->member_cnt++;
     CHashClass *tmpc2 = m->member_class;
     i = size_mul(tmpc2->size, m->dim.total_cnt);
@@ -456,12 +504,22 @@ static void prs_var_lst(Prs *p, CHashClass *tmpc, I64 mode, I64 union_base) {
         m->size = i;
         if (cc->token == '=') {
           Lex(cc);
+          if (lint_on && (cc->token == '{' || m->dim.next)) {
+            lint(329, m->dim.next ? "An array of a function can't begin with values, if it isn't static"
+                                  : "A variable of a function can't begin with a list of values, if it isn't static");
+            lint_skip_value(cc);
+            break;
+          }
           Node *lv = node_new(p, N_LOCAL);
           lv->var = m;
           lv->ival = m->offset;
           lv->cls = m->member_class;
           lv->dim = m->dim.next;
-          if (!can_set(lv->cls)) LexExcept(cc, (U8 *)"Invalid lval at ");
+          if (!can_set(lv->cls)) {
+            if (!lint_on) LexExcept(cc, (U8 *)"Invalid lval at ");
+            lint_at(lint_name, 502, "A whole class or union can't be set");
+          }
+          if (lint_on) lint_op = lint_pos;
           Node *rv = prs_expr2(p, NULL, TRUE);
           if (!node_is_lval(lv) || lv->dim) LexExcept(cc, (U8 *)"Invalid lval at ");
           assign_u0_check(p, lv->cls, rv);
@@ -518,6 +576,7 @@ static void prs_var_lst(Prs *p, CHashClass *tmpc, I64 mode, I64 union_base) {
         m->size = i;
         cc->class_dol_offset = mode & PRSF_UNION ? union_base : tmpc->size;
         while (cc->token == TK_IDENT) {
+          if (lint_on && lint_member_ends(cc)) goto next_member;
           CMemberLstMeta *meta = MAlloc(sizeof(CMemberLstMeta), NULL);
           meta->next = m->meta;
           m->meta = meta;
@@ -551,8 +610,21 @@ static void prs_var_lst(Prs *p, CHashClass *tmpc, I64 mode, I64 union_base) {
           goto done;
         break;
       default:
-        LexExcept(cc, (U8 *)"Missing ';' at");
+        if (lint_on && MODE1(mode) == PRS1B_FUN_ARG && !(mode & PRSF_UNION)) lint_throw(cc, 402, "',' or ')' is missing");
+        if (lint_on && cc->token == '(' && m->str) {
+          if (MODE1(mode) == PRS1B_CLASS) lint_at(lint_name, 310, "'%s' is a function: a class has none", m->str);
+          else lint_at(lint_name, 313, "'%s' is a function in a function", m->str);
+          lint_skip_parens(cc);
+          if (cc->token == '{') lint_skip_block(cc);
+          else if (cc->token == ';') Lex(cc);
+          if (MODE1(mode) == PRS1B_CLASS) break;
+          goto done;
+        }
+        if (!lint_on) LexExcept(cc, (U8 *)"Missing ';' at");
+        lint_no_semicolon(cc);
+        if (MODE1(mode) != PRS1B_CLASS && !(mode & PRSF_UNION)) goto done;
     }
+  next_member:;
   }
 done:
   cc->flags = (cc->flags & ~(CCF_CLASS_DOL_OFFSET | CCF_DONT_MAKE_RES)) |
@@ -587,6 +659,8 @@ CHashFun *prs_fun_join(Prs *p, CHashClass *ret, U8 *name, I64 fsp_flags) {
   CMemberLst *header_lst = NULL;
   CHashClass *header_return = NULL;
   I64 header_arg_cnt = 0;
+  LintPos at;
+  if (lint_on) at = lint_name;
   if (name) {
     f = (CHashFun *)HashSingleTableFind(name, cc->htc.glbl_hash_table, HTT_FUN, 1);
     if (f && (f->type & HTF_IMPORT || !Bt(&f->flags, Cf_EXTERN))) f = NULL;
@@ -608,7 +682,7 @@ CHashFun *prs_fun_join(Prs *p, CHashClass *ret, U8 *name, I64 fsp_flags) {
     f = fun_new();
     f->str = name;
     f->clobbered_reg_mask = REGG_CLOBBERED + REGG_STK_TMP;    /* for TempleOS's own compiler: calls in its #exe{} */
-    f->exe_addr = undef_stub(f);
+    f->exe_addr = lint_on ? NULL : undef_stub(f);
     LBts(&f->flags, Cf_EXTERN);
     f->flags |= fsp_flags & FSG_FUN_FLAGS1;
     if (name) HashAdd((CHash *)f, cc->htc.glbl_hash_table);
@@ -624,7 +698,9 @@ CHashFun *prs_fun_join(Prs *p, CHashClass *ret, U8 *name, I64 fsp_flags) {
   CHashFun *saved_fun = cc->htc.fun;
   CHashFun *saved_lvl = cc->htc.local_var_lst;
   cc->htc.local_var_lst = NULL;    /* default args see globals only */
+  if (lint_on) f->flags |= LINT_ARGS_UNKNOWN;
   prs_var_lst(p, (CHashClass *)f, PRS0_NULL | PRS1_FUN_ARG, 0);
+  if (lint_on) f->flags &= ~LINT_ARGS_UNKNOWN;
   cc->htc.local_var_lst = saved_lvl;
   cc->htc.fun = saved_fun;
   f->arg_cnt = f->member_cnt;
@@ -632,7 +708,12 @@ CHashFun *prs_fun_join(Prs *p, CHashClass *ret, U8 *name, I64 fsp_flags) {
   for (CMemberLst *m = f->member_lst_and_root; m; m = m->next) m->offset += 16;
   f->size = 0;
   if (header_return) {
-    if (Bt(&cc->opts, OPTf_WARN_HEADER_MISMATCH)) {
+    if (lint_on) {
+      if (!Bt(&cc->opts, OPTf_WARN_HEADER_MISMATCH));
+      else if (f->return_class != header_return) lint_at(at, 316, "'%s' has another type than its extern", f->str);
+      else if (!member_lst_cmp(f->member_lst_and_root, header_lst, header_arg_cnt))
+        lint_at(at, 316, "'%s' has other arguments than its extern", f->str);
+    } else if (Bt(&cc->opts, OPTf_WARN_HEADER_MISMATCH)) {
       if (f->return_class != header_return) {
         cmp_print_warn("Fun Header return mismatch '%s'\n", (I64)f->str, 0, 0, 0);
         cc->warning_cnt++;
@@ -692,6 +773,10 @@ static void ibufs_free(Prs *p) {
 /* The variable's memory is at addr now, and gets its values. */
 static void init_done(Prs *p, IBuf *b, void *addr, I64 size) {
   CCmpCtrl *cc = p->cc;
+  if (lint_on) {
+    ibufs_free(p);
+    return;
+  }
   if (addr) memcpy(addr, b->d, size);
   Obj *o = obj_on ? obj_at((I64)addr) : NULL;
   if (o) {
@@ -735,6 +820,11 @@ static void ib_need(IBuf *b, I64 n) {
 
 /* PrsVarInit/PrsVarInit2: values are computed by running the expression
  * now, so initializers may call functions. */
+static void init_more(CCmpCtrl *cc, const char *of) {      /* tos lint: more values than there is room for */
+  if (!dim_unknown) lint(499, "There are more values than the %s has %s", of, *of == 'a' ? "elements" : "members");
+  lint_skip_list(cc);
+}
+
 static void init_obj(Prs *p, IBuf *b, I64 off, CHashClass *c, CArrayDim *d) {
   if (DEEP(p)) {
     deeper(p, init_obj, (I64)b, off, (I64)c, (I64)d);
@@ -761,7 +851,7 @@ static void init_obj(Prs *p, IBuf *b, I64 off, CHashClass *c, CArrayDim *d) {
     if (d->cnt < 0) {
       I64 cnt = 0;
       while (cc->token != '}') {
-        if (!cc->token) LexExcept(cc, (U8 *)"Missing '}' at ");
+        if (!cc->token) ERR(cc, 425, "Missing '}' at ");
         ib_need(b, off + (cnt + 1) * esz);
         init_obj(p, b, off + cnt * esz, c, d->next);
         if (cc->token == ',') Lex(cc);
@@ -776,6 +866,7 @@ static void init_obj(Prs *p, IBuf *b, I64 off, CHashClass *c, CArrayDim *d) {
         init_obj(p, b, off + i * esz, c, d->next);
         if (cc->token == ',') Lex(cc);
       }
+      if (lint_on && brace && cc->token != '}') init_more(cc, "array");
       if (cc->token == '}') Lex(cc);   /* as TempleOS: { and } are optional here */
     }
     return;
@@ -789,6 +880,7 @@ static void init_obj(Prs *p, IBuf *b, I64 off, CHashClass *c, CArrayDim *d) {
       init_obj(p, b, off + m->offset, m->member_class, m->dim.next);
       if (cc->token == ',') Lex(cc);
     }
+    if (lint_on && cc->token != '}') init_more(cc, "class");
     if (cc->token != '}') LexExcept(cc, (U8 *)"Missing '}' at ");
     Lex(cc);
     return;
@@ -796,6 +888,7 @@ static void init_obj(Prs *p, IBuf *b, I64 off, CHashClass *c, CArrayDim *d) {
   I64 type, r = 0, sz = cls_size(cf);
   obj_live = FALSE;
   U8 *code = LexExpression2Bin(cc, &type);
+  if (lint_on) return;
   if (!code) throw_(CH8("Compiler"));
   Bool tf = cf->raw_type == RT_F64 && !cf->ptr_stars_cnt, tof = type != RT_F64 && tf, toi = type == RT_F64 && !tf;
   Obj *co = obj_on ? code_obj : NULL;
@@ -832,7 +925,7 @@ static void prs_static_init(Prs *p, CMemberLst *m) {
   I64 size;
   Bool undef = m->dim.total_cnt < 0;
   IBuf *b = prs_init_data(p, m->member_class, &m->dim, &size);
-  if (undef) renew(&m->static_data, var_data_new(cc, (size + 7) & ~7, FALSE));
+  if (undef && !lint_on) renew(&m->static_data, var_data_new(cc, (size + 7) & ~7, FALSE));
   init_done(p, b, m->static_data, size);
 }
 
@@ -916,8 +1009,18 @@ static void prs_fun_body(Prs *fp, CHashFun *f) {
   cc->htc.fun = f;
   if ((Bt(&f->flags, Ff_RET1) || Bt(&f->flags, Ff_ARGPOP)) && !Bt(&f->flags, Ff_NOARGPOP))
     fp->ret_pop = f->arg_cnt * 8;
-  adam_patch_body(cc, f->str);   /* name is freed if the function was declared before */
+  if (!lint_on) adam_patch_body(cc, f->str);   /* name is freed if the function was declared before */
   cc->flags &= ~CCF_HAS_RETURN;
+  if (lint_on) {
+    const LintPos at = lint_name;
+    const Bool empty = cc->token == ';';
+    if (empty) lint_at(at, 309, "'%s' is no prototype without extern, but a function that does nothing", f->str);
+    prs_stmt(fp, 0, NULL, 0);
+    lint_labels(fp, asm_refs_label);
+    if (!empty && lint_fun_end(fp, f, at)) regs_choose(fp);     /* it has warnings, too */
+    LBtr(&f->flags, Cf_EXTERN);
+    return;
+  }
   prs_stmt(fp, 0, NULL, 0);
   if (f->return_class->size && !(cc->flags & CCF_HAS_RETURN))
     LexWarn(cc, (U8 *)"Function should return val ");
@@ -947,9 +1050,15 @@ static void prs_fun(Prs *outer, CHashClass *ret, U8 *name, I64 fsp_flags) {
   Prs fp;
   CLexFile *fun_file = cc->lex_include_stk;
   I64 min_line = fun_file->line_num;     /* PrsFun: from the parameters on */
+  LintPos at;
   cc->flags &= ~CCF_NO_REG_OPT;
-  adam_patch_decl(cc, name);       /* adam_patch.c: hardware functions TOS replaces */
+  if (lint_on) {
+    lint_fun_begin();
+    at = lint_name;
+  } else
+    adam_patch_decl(cc, name);       /* adam_patch.c: hardware functions TOS replaces */
   CHashFun *f = prs_fun_join(outer, ret, name, fsp_flags);
+  if (lint_on) lint_name = at;
   prs_init_prs(&fp, cc, f);
   fp.fun_file = fun_file;
   fp.min_line = fp.max_line = min_line;
@@ -960,7 +1069,7 @@ static void prs_fun(Prs *outer, CHashClass *ret, U8 *name, I64 fsp_flags) {
     rethrow();
   } KEND
   prs_free_prs(&fp);
-  unused_vars_warn(cc, f);
+  if (!lint_on) unused_vars_warn(cc, f);
   cc->htc.local_var_lst = NULL;
   cc->htc.fun = NULL;
 }
@@ -1006,7 +1115,7 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
             LexExcept(cc, (U8 *)"Expecting label with underscore at ");
           f = prs_fun_join(p, tmpc, st, fsp_flags);
           if (val) {                       /* (else a call says what is missing) */
-            f->exe_addr = native_is_c(val) ? native_thunk_fun(f, (void *)val) : (U8 *)val;
+            f->exe_addr = !lint_on && native_is_c(val) ? native_thunk_fun(f, (void *)val) : (U8 *)val;
             LBtr(&f->flags, Cf_EXTERN);
             if (!MODULE(cc)) imports_resolve(f->str);
           }
@@ -1032,6 +1141,8 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
           return;
       }
     }
+    LintPos at;
+    if (lint_on) at = lint_name;
     Bool undef = dim.total_cnt < 0;
     I64 cnt = undef ? 0 : dim.total_cnt;
     I64 j = size_mul(fun_ptr ? 8 : tmpc->size, cnt);
@@ -1093,7 +1204,7 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
         g->size = size;
         g->dim.total_cnt = hdr.total_cnt;
       } else if (undef || size > j) {
-        void *old = MODE0(mode) == PRS0_NULL && !own ? g->data_addr : NULL;
+        void *old = MODE0(mode) == PRS0_NULL && !own && !lint_on ? g->data_addr : NULL;
         g->data_addr = var_data_new(cc, size ? size : 1, data_heap);
         Free(old);
         g->size = size;
@@ -1105,7 +1216,9 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
     if (!MODULE(cc) && !(g->flags & GVF_EXTERN)) imports_resolve(g->str);
     if (has_alias) {
       CHashGlblVar *old = (CHashGlblVar *)tmpex;
-      if (old->use_cnt < 2) {
+      if (old->use_cnt < 2 && lint_on)
+        lint_at(at, 315, "Nothing used the extern of '%s'", old->str);
+      else if (old->use_cnt < 2) {
         cmp_print_warn("Unused extern '%s'\n", (I64)old->str, 0, 0, 0);
         cc->warning_cnt++;
       }
@@ -1115,7 +1228,11 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
     if (cc->token == ',')
       Lex(cc);
     else {
-      if (cc->token != ';') LexExcept(cc, (U8 *)"Missing ';' at");
+      if (cc->token != ';') {
+        if (!lint_on) LexExcept(cc, (U8 *)"Missing ';' at");
+        lint_no_semicolon(cc);
+        return;
+      }
       Lex(cc);
       return;
     }
@@ -1124,13 +1241,21 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
 
 /* ------------------------------------------------------------ statements */
 
-static void prs_if(Prs *p, I64 try_cnt, Label *lb_break) {
+/* ( condition ) */
+static Node *prs_cond(Prs *p) {
+  if (lint_on) return lint_condition(p, '(', ')');
   CCmpCtrl *cc = p->cc;
   if (cc->token != '(') LexExcept(cc, (U8 *)"Expecting '(' at ");
   Lex(cc);
   Node *c = prs_expr(p);
   if (cc->token != ')') LexExcept(cc, (U8 *)"Missing ')' at ");
   Lex(cc);
+  return c;
+}
+
+static void prs_if(Prs *p, I64 try_cnt, Label *lb_break) {
+  CCmpCtrl *cc = p->cc;
+  Node *c = prs_cond(p);
   Label *lb = label_new(p);
   gen_jz(p, c, lb);
   prs_stmt(p, try_cnt, lb_break, CMPF_PRS_SEMICOLON);
@@ -1146,14 +1271,9 @@ static void prs_if(Prs *p, I64 try_cnt, Label *lb_break) {
 }
 
 static void prs_while(Prs *p, I64 try_cnt) {
-  CCmpCtrl *cc = p->cc;
-  if (cc->token != '(') LexExcept(cc, (U8 *)"Expecting '(' at ");
-  Lex(cc);
   Label *lb = label_new(p), *lb_done = label_new(p);
   label_here(p, lb);
-  Node *c = prs_expr(p);
-  if (cc->token != ')') LexExcept(cc, (U8 *)"Missing ')' at ");
-  Lex(cc);
+  Node *c = prs_cond(p);
   gen_jz(p, c, lb_done);
   prs_stmt(p, try_cnt, lb_done, CMPF_PRS_SEMICOLON);
   gen_jmp(p, lb);
@@ -1162,18 +1282,24 @@ static void prs_while(Prs *p, I64 try_cnt) {
 
 static void prs_do_while(Prs *p, I64 try_cnt) {
   CCmpCtrl *cc = p->cc;
+  const LintPos at = lint_word;
   Label *lb = label_new(p), *lb_done = label_new(p);
   label_here(p, lb);
   prs_stmt(p, try_cnt, lb_done, CMPF_PRS_SEMICOLON);
-  if (PrsKeyWord(cc) != KW_WHILE) LexExcept(cc, (U8 *)"Missing 'while' at");
-  if (Lex(cc) != '(') LexExcept(cc, (U8 *)"Expecting '(' at ");
+  if (PrsKeyWord(cc) != KW_WHILE) {
+    if (!lint_on) LexExcept(cc, (U8 *)"Missing 'while' at");
+    lint_at(at, 416, "This do has no while (condition); at its end");
+    return;
+  }
   Lex(cc);
-  Node *c = prs_expr(p);
-  if (cc->token != ')') LexExcept(cc, (U8 *)"Missing ')' at ");
+  Node *c = prs_cond(p);
   gen_jnz(p, c, lb);
   label_here(p, lb_done);
-  if (Lex(cc) != ';') LexExcept(cc, (U8 *)"Missing ';' at");
-  Lex(cc);
+  if (cc->token != ';') {
+    if (!lint_on) LexExcept(cc, (U8 *)"Missing ';' at");
+    lint_no_semicolon(cc);
+  } else
+    Lex(cc);
 }
 
 static void prs_for(Prs *p, I64 try_cnt) {
@@ -1183,23 +1309,41 @@ static void prs_for(Prs *p, I64 try_cnt) {
   prs_stmt(p, try_cnt, NULL, CMPF_PRS_SEMICOLON);
   Label *lb = label_new(p), *lb_done = label_new(p);
   label_here(p, lb);
-  Node *c = prs_expr(p);
+  Node *c = lint_on ? lint_for_condition(p) : prs_expr(p);
   gen_jz(p, c, lb_done);
-  if (cc->token != ';') LexExcept(cc, (U8 *)"Missing ';' at");
-  Lex(cc);
+  if (cc->token != ';' && !lint_on) LexExcept(cc, (U8 *)"Missing ';' at");
+  if (cc->token == ';') Lex(cc);
   /* What follows is any statement, and comes after the body. */
   struct Step *s = p->last_step;
   if (cc->token != ')') prs_stmt(p, try_cnt, NULL, 0);
   s = gen_cut(p, s);
-  if (cc->token != ')') LexExcept(cc, (U8 *)"Missing ')' at ");
-  Lex(cc);
+  if (lint_on) lint_close(cc, ')');
+  if (cc->token != ')' && !lint_on) LexExcept(cc, (U8 *)"Missing ')' at ");
+  if (cc->token == ')') Lex(cc);
   prs_stmt(p, try_cnt, lb_done, CMPF_PRS_SEMICOLON);
   gen_paste(p, s);
   gen_jmp(p, lb);
   label_here(p, lb_done);
 }
 
-typedef struct SwCase { struct SwCase *next; Label *label; I64 val; } SwCase;
+typedef struct SwCase { struct SwCase *next; Label *label; I64 val; LintPos at[]; } SwCase;       /* at: for tos lint only */
+
+static SwCase *sw_case(Prs *p, SwCase *next, Label *label, I64 val, LintPos at) {
+  SwCase *c = palloc(p, sizeof(SwCase) + (lint_on ? sizeof(LintPos) : 0));
+  c->next = next;
+  c->label = label;
+  c->val = val;
+  if (lint_on) c->at[0] = at;
+  return c;
+}
+
+/* The : behind a case, default, start or end. */
+static void sw_colon(CCmpCtrl *cc) {
+  if (cc->token == ':')
+    Lex(cc);
+  else
+    SOFT(cc, 412, "Expecting ':' at ");
+}
 
 static void prs_switch(Prs *p, I64 try_cnt) {
   CCmpCtrl *cc = p->cc;
@@ -1208,23 +1352,29 @@ static void prs_switch(Prs *p, I64 try_cnt) {
   SwCase *header = NULL;
   SubSw head, *ss;
   Label *lb_dft, *lb_fwd_case, *lb_entry;
+  const LintPos sw_at = lint_word;
+  LintPos at;
+  Bool unknown = FALSE;           /* tos lint: not all cases are known */
   if (cc->token == '(')
     nobound = FALSE;
   else if (cc->token == '[')
     nobound = TRUE;
   else
-    LexExcept(cc, (U8 *)"Expecting '(' or '[' at ");
-  Lex(cc);
+    ERR(cc, 412, "Expecting '(' or '[' at ");
+  if (!lint_on) Lex(cc);
   head.next = head.last = &head;
   head.lb_break = label_new(p);
   head.lb_start = NULL;
   lb_dft = label_new(p);
-  Node *sel = conv_to(p, prs_expr(p), ht_i64);
-  if (nobound) {
-    if (cc->token != ']') LexExcept(cc, (U8 *)"Missing ']' at ");
-  } else if (cc->token != ')')
-    LexExcept(cc, (U8 *)"Missing ')' at ");
-  if (Lex(cc) != '{') LexExcept(cc, (U8 *)"Expecting '{' at ");
+  Node *sel = conv_to(p, lint_on ? lint_condition(p, nobound ? '[' : '(', nobound ? ']' : ')') : prs_expr(p), ht_i64);
+  if (!lint_on) {
+    if (nobound) {
+      if (cc->token != ']') LexExcept(cc, (U8 *)"Missing ']' at ");
+    } else if (cc->token != ')')
+      LexExcept(cc, (U8 *)"Missing ')' at ");
+    Lex(cc);
+  }
+  if (cc->token != '{') ERR(cc, 412, "Expecting '{' at ");
   Lex(cc);
   Switch *sw = gen_switch(p, sel);
   while (TRUE) {
@@ -1234,10 +1384,8 @@ static void prs_switch(Prs *p, I64 try_cnt) {
         case KW_END:
           goto sw_sub_end;
         case KW_START: {
-          if (Lex(cc) == ':')
-            Lex(cc);
-          else
-            LexExcept(cc, (U8 *)"Expecting ':' at ");
+          Lex(cc);
+          sw_colon(cc);
           ss = palloc(p, sizeof(SubSw));
           ss->next = &head;
           ss->last = head.last;
@@ -1274,6 +1422,7 @@ static void prs_switch(Prs *p, I64 try_cnt) {
           break;
         }
         case KW_CASE:
+          if (lint_on) at = lint_pos;
           lb_fwd_case = NULL;
           if (head.next != &head) {
             lb_fwd_case = label_new(p);
@@ -1291,38 +1440,45 @@ static void prs_switch(Prs *p, I64 try_cnt) {
             k_start = k_start == I64_MIN ? 0 : k_start + 1;
           else
             k_start = LexExpressionI64(cc);
+          if (lint_on && cc->token != ':' && (unknown |= lint_unknown)) {
+            if (cc->token == TK_ELLIPSIS) {
+              Lex(cc);
+              k_start = LexExpressionI64(cc);
+            }
+            sw_colon(cc);
+            break;
+          }
           if (k_start < lo) lo = k_start;
           if (k_start > hi) hi = k_start;
           if (cc->token == ':') {
             Lex(cc);
-            SwCase *c = palloc(p, sizeof(SwCase));
-            c->label = lb_entry;
-            c->val = k_start;
-            c->next = header;
-            header = c;
+            header = sw_case(p, header, lb_entry, k_start, at);
           } else if (cc->token == TK_ELLIPSIS) {
             Lex(cc);
             k_end = LexExpressionI64(cc);
-            if (cc->token != ':') LexExcept(cc, (U8 *)"Expecting ':' at ");
-            Lex(cc);
+            sw_colon(cc);
+            if (lint_on && lint_unknown) {
+              unknown = TRUE;
+              break;
+            }
             if (k_end < lo) lo = k_end;
             if (k_end > hi) hi = k_end;
             if (k_start > k_end) {
+              if (lint_on) lint_at(at, 426, "The range %ld...%ld is backwards", (long)k_start, (long)k_end);
               I64 t = k_start;
               k_start = k_end;
               k_end = t;
             }
-            if ((U64)k_end - (U64)k_start > 0xFFFF) LexExcept(cc, (U8 *)"switch range error at ");
-            for (I64 i = 0; i <= k_end - k_start; i++) {
-              SwCase *c = palloc(p, sizeof(SwCase));
-              c->label = lb_entry;
-              c->val = k_start + i;
-              c->next = header;
-              header = c;
+            if ((U64)k_end - (U64)k_start > 0xFFFF) {
+              if (!lint_on) LexExcept(cc, (U8 *)"switch range error at ");
+              lint_at(at, 414, "This range has more than 65535 values");
+              unknown = TRUE;
+              break;
             }
+            for (I64 i = 0; i <= k_end - k_start; i++) header = sw_case(p, header, lb_entry, k_start + i, at);
             k_start = k_end;
           } else
-            LexExcept(cc, (U8 *)"Expecting ':' at ");
+            sw_colon(cc);
           break;
         case KW_DFT:
           lb_fwd_case = NULL;
@@ -1332,10 +1488,7 @@ static void prs_switch(Prs *p, I64 try_cnt) {
           }
           Lex(cc);
           label_here(p, lb_dft);
-          if (cc->token == ':')
-            Lex(cc);
-          else
-            LexExcept(cc, (U8 *)"Expecting ':' at ");
+          sw_colon(cc);
           if (head.next != &head) {
             for (ss = head.next; ss != &head; ss = ss->next)
               if (ss->lb_start) gen_call_label(p, ss->lb_start);
@@ -1351,25 +1504,44 @@ static void prs_switch(Prs *p, I64 try_cnt) {
     ss = head.last;
     label_here(p, ss->lb_break);
     if (ss == &head) {
-      if (cc->token != '}') LexExcept(cc, (U8 *)"Missing '}' at ");
+      if (cc->token != '}') ERR(cc, cc->token ? 412 : 425, "Missing '}' at ");
       Lex(cc);
       break;
     }
     ss->last->next = ss->next;
     ss->next->last = ss->last;
-    if (PrsKeyWord(cc) != KW_END) LexExcept(cc, (U8 *)"Missing 'end' at ");
-    if (Lex(cc) == ':')
-      Lex(cc);
-    else
-      LexExcept(cc, (U8 *)"Expecting ':' at ");
+    if (PrsKeyWord(cc) != KW_END) {
+      SOFT(cc, 412, "Missing 'end' at ");
+      continue;
+    }
+    Lex(cc);
+    sw_colon(cc);
   }
   if (!dft_found) label_here(p, lb_dft);
   if (0 < lo && lo <= 16) lo = 0;
   I64 range = hi - lo + 1;
-  if (lo > hi || !(0 < range && range <= 0xFFFF)) LexExcept(cc, (U8 *)"switch range error at ");
+  if (lo > hi || !(0 < range && range <= 0xFFFF)) {
+    if (!lint_on) LexExcept(cc, (U8 *)"switch range error at ");
+    if (lo > hi && !unknown) lint_at(sw_at, 414, "This switch has no case");
+    else if (lo <= hi && !unknown) lint_at(sw_at, 414, "The cases of this switch go from %ld to %ld, which is too far for its table", (long)lo, (long)hi);
+    return;
+  }
   Label **table = palloc(p, range * sizeof(Label *));
+  if (lint_on) {                   /* the first case of a value is the last one in the list */
+    SwCase *back = NULL;
+    while (header) {
+      SwCase *c = header;
+      header = c->next;
+      c->next = back;
+      back = c;
+    }
+    header = back;
+  }
   for (SwCase *c = header; c; c = c->next) {
-    if (table[c->val - lo]) LexExcept(cc, (U8 *)"Duplicate case at ");
+    if (table[c->val - lo]) {
+      if (!lint_on) LexExcept(cc, (U8 *)"Duplicate case at ");
+      lint_at(c->at[0], 413, "The switch has a case %ld already", (long)c->val);
+    }
     table[c->val - lo] = c->label;
   }
   sw->lo = lo;
@@ -1385,20 +1557,29 @@ RT_INIT(41, prs_stmt) { rt_untry_thunk = native_thunk_raw((void *)SysUntry, 0, "
 
 static void prs_try(Prs *p, I64 try_cnt) {
   CCmpCtrl *cc = p->cc;
+  const LintPos at = lint_word;
   Label *lb_catch = label_new(p), *lb_done = label_new(p), *lb_untry = label_new(p);
   p->has_try = TRUE;
   cc->flags |= CCF_NO_REG_OPT;
   gen_push_label_addr(p, lb_untry);
   gen_push_label_addr(p, lb_catch);
   gen_call_abs(p, (void *)hc_SysTry);
+  if (lint_on) lint_block_begin(p, FALSE);
   prs_stmt(p, try_cnt + 1, NULL, CMPF_PRS_SEMICOLON);
+  if (lint_on) lint_block_end(FALSE);
   label_here(p, lb_untry);
   gen_call_abs(p, rt_untry_thunk);
   gen_jmp(p, lb_done);
-  if (PrsKeyWord(cc) != KW_CATCH) LexExcept(cc, (U8 *)"Missing 'catch' at");
+  if (PrsKeyWord(cc) != KW_CATCH) {
+    if (!lint_on) LexExcept(cc, (U8 *)"Missing 'catch' at");
+    lint_at(at, 417, "This try has no catch");
+    return;
+  }
   Lex(cc);
   label_here(p, lb_catch);
+  if (lint_on) lint_block_begin(p, TRUE);
   prs_stmt(p, try_cnt + 1, NULL, CMPF_PRS_SEMICOLON);
+  if (lint_on) lint_block_end(TRUE);
   gen_ret(p);
   label_here(p, lb_done);
 }
@@ -1449,8 +1630,9 @@ static void prs_no_warn(Prs *p) {
   CCmpCtrl *cc = p->cc;
   while (cc->token == TK_IDENT) {
     CMemberLst *m = cc->local_var_entry;
-    if (!m) LexExcept(cc, (U8 *)"Expecting local var at ");
-    m->flags |= MLF_NO_UNUSED_WARN;
+    if (m) m->flags |= MLF_NO_UNUSED_WARN;
+    if (m && lint_on) lint_no_warn(m);
+    else if (!m) SOFT(cc, 319, "Expecting local var at ");
     if (Lex(cc) == ',')
       Lex(cc);
     else if (cc->token != ';')
@@ -1459,6 +1641,7 @@ static void prs_no_warn(Prs *p) {
 }
 
 static void expr_stmt(Prs *p, Node *n) {
+  if (lint_on && !p->fun) lint_ran(p, n);
   gen_expr(p, n);
   p->has_code = TRUE;
   p->last_expr = n;
@@ -1466,17 +1649,22 @@ static void expr_stmt(Prs *p, Node *n) {
 
 /* PrsStmt.  Returns TRUE for an asm block (unused). */
 Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
-  if (DEEP(p)) return (Bool)deeper(p, prs_stmt, try_cnt, (I64)lb_break, cmp_flags);
+  return lint_on ? lint_stmt(p, try_cnt, lb_break, cmp_flags) : prs_stmt2(p, try_cnt, lb_break, cmp_flags);
+}
+
+Bool prs_stmt2(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
+  if (DEEP(p)) return (Bool)deeper(p, prs_stmt2, try_cnt, (I64)lb_break, cmp_flags);
   CCmpCtrl *cc = p->cc;
   I64 i, fsp_flags = 0;
   CHashExport *tmpex;
   while (TRUE) {
     while (cc->token == ',') Lex(cc);
+    if (lint_on) lint_stmt_begin(p);
     if (p->fun && cc->lex_include_stk == p->fun_file) gen_line(p, cc->lex_include_stk->line_num);
     if (cc->token == '{') {
       Lex(cc);
       while (cc->token != '}' && cc->token != TK_EOF) prs_stmt(p, try_cnt, lb_break, CMPF_PRS_SEMICOLON);
-      if (cc->token == TK_EOF) LexExcept(cc, (U8 *)"Missing '}' at ");
+      if (cc->token == TK_EOF) ERR(cc, 425, "Missing '}' at ");
       if (p->fun && cc->lex_include_stk == p->fun_file) p->max_line = cc->lex_include_stk->line_num;
       if (Lex(cc) != ',') goto sm_done;
     } else if (cc->token == ';') {
@@ -1504,6 +1692,7 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
             case KW_WHILE:
             case KW_DO:
             case KW_SWITCH:
+              if (lint_on) lint_word = lint_pos;
               Lex(cc);
               p->has_code = TRUE;
               switch (i) {
@@ -1527,7 +1716,7 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
             case KW_EXTERN:
             case KW_IMPORT:
             case KW__INTERN: {
-              if (p->fun) LexExcept(cc, (U8 *)"Not allowed in fun");
+              if (p->fun) SOFT(cc, 312, "Not allowed in fun");
               Lex(cc);
               CHashClass *t;
               switch (i) {
@@ -1535,43 +1724,42 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
                   if (to_import(cc)) goto sm_underscore_import;
                   if (cc->token != TK_IDENT || !(tmpex = (CHashExport *)cc->hash_entry) ||
                       !(tmpex->type & HTT_EXPORT_SYS_SYM)) {
-                    Print((U8 *)"%s\n", cc->cur_str ? cc->cur_str : (U8 *)"");
-                    LexExcept(cc, (U8 *)"Expecting system sym at ");
+                    if (!lint_on) {
+                      Print((U8 *)"%s\n", cc->cur_str ? cc->cur_str : (U8 *)"");
+                      LexExcept(cc, (U8 *)"Expecting system sym at ");
+                    }
+                    if (cc->token != TK_IDENT) lint_throw(cc, 302, "The name of an asm label is missing");
+                    lint_no_label(lint_pos, cc->cur_str, "There is no asm label '%s'");
+                    tmpex = NULL;
                   }
                   if (*cc->cur_str == '_') fsp_flags |= FSF__;
-                  I64 v = tmpex->val;
+                  I64 v = tmpex ? tmpex->val : 0;
                   Lex(cc);
-                  if (cc->token != TK_IDENT || !(t = (CHashClass *)cc->hash_entry) ||
-                      !(t->type & (HTT_CLASS | HTT_INTERNAL_TYPE)))
-                    LexExcept(cc, (U8 *)"Expecting type at ");
+                  t = type_here(cc);
                   Lex(cc);
                   prs_glbl_var_lst(p, PRS0__EXTERN | PRS1_NULL, t, v, fsp_flags);
                   break;
                 }
                 case KW__IMPORT:
                 sm_underscore_import: {
-                  if (cc->token != TK_IDENT) LexExcept(cc, (U8 *)"Expecting system sym at ");
+                  if (cc->token != TK_IDENT) ERR(cc, 302, "Expecting system sym at ");
                   if (*cc->cur_str == '_') fsp_flags |= FSF__;
                   U8 *name = cc->cur_str;
                   cc->cur_str = NULL;
-                  if (Lex(cc) != TK_IDENT || !(t = (CHashClass *)cc->hash_entry) ||
-                      !(t->type & (HTT_CLASS | HTT_INTERNAL_TYPE)))
-                    LexExcept(cc, (U8 *)"Expecting type at ");
+                  Lex(cc);
+                  t = type_here(cc);
                   Lex(cc);
                   prs_glbl_var_lst(p, PRS0__IMPORT | PRS1_NULL, t, (I64)name, fsp_flags);
                   Free(name);
                   break;
                 }
                 case KW_IMPORT:
-                  if (cc->token != TK_IDENT || !(t = (CHashClass *)cc->hash_entry) ||
-                      !(t->type & (HTT_CLASS | HTT_INTERNAL_TYPE)))
-                    LexExcept(cc, (U8 *)"Expecting type at ");
+                  t = type_here(cc);
                   Lex(cc);
                   prs_glbl_var_lst(p, PRS0_IMPORT | PRS1_NULL, t, 0, fsp_flags);
                   break;
                 case KW_EXTERN: {
                   if (cc->token != TK_IDENT) LexExcept(cc, (U8 *)"Expecting type at ");
-                  t = (CHashClass *)cc->hash_entry;
                   I64 k = PrsKeyWord(cc);
                   if (k == KW_CLASS || k == KW_UNION) {
                     Lex(cc);
@@ -1579,21 +1767,20 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
                     fsp_flags &= FSF_ASM;
                     goto sm_semicolon;
                   }
-                  if (!t || !(t->type & (HTT_CLASS | HTT_INTERNAL_TYPE))) LexExcept(cc, (U8 *)"Expecting type at ");
+                  t = type_here(cc);
                   Lex(cc);
                   prs_glbl_var_lst(p, (to_import(cc) ? PRS0_IMPORT : PRS0_EXTERN) | PRS1_NULL, t, 0, fsp_flags);
                   break;
                 }
                 case KW__INTERN: {
                   I64 v = LexExpressionI64(cc);
-                  if (cc->token != TK_IDENT || !(t = (CHashClass *)cc->hash_entry) ||
-                      !(t->type & (HTT_CLASS | HTT_INTERNAL_TYPE)))
-                    LexExcept(cc, (U8 *)"Expecting type at ");
+                  t = type_here(cc);
                   Lex(cc);
                   prs_glbl_var_lst(p, PRS0__INTERN | PRS1_NULL, t, v, fsp_flags);
                   break;
                 }
               }
+              if (lint_on && p->fun) goto sm_done;
               fsp_flags &= FSF_ASM;
               break;
             }
@@ -1622,32 +1809,39 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
               Lex(cc);
               break;
             case KW_RETURN: {
+              if (lint_on && lint_return(p)) goto sm_semicolon;
               if (!p->fun) LexExcept(cc, (U8 *)"Not in fun.  Can't return a val ");
               for (I64 j = 0; j < try_cnt; j++) gen_call_abs(p, rt_untry_thunk);
               Node *v = NULL;
               if (Lex(cc) != ';') {
-                if (!p->fun->return_class->size) LexWarn(cc, (U8 *)"Function should NOT return val ");
+                if (!p->fun->return_class->size) {
+                  if (lint_on) lint(320, "'%s' is a U0 function, and returns a value", p->fun->str);
+                  else LexWarn(cc, (U8 *)"Function should NOT return val ");
+                }
                 v = conv_to(p, prs_expr(p), p->fun->return_class);
                 cc->flags |= CCF_HAS_RETURN;
-              } else if (p->fun->return_class->size)
+              } else if (p->fun->return_class->size && !lint_on)
                 LexWarn(cc, (U8 *)"Function should return val ");
               gen_leave(p, v);
               goto sm_semicolon;
             }
             case KW_GOTO: {
-              if (Lex(cc) != TK_IDENT) LexExcept(cc, (U8 *)"Expecting identifier at ");
+              if (Lex(cc) != TK_IDENT) ERR(cc, 302, "Expecting identifier at ");
               GotoLbl *g = goto_find(p, cc->cur_str);
               if (!g) {
                 g = goto_new(p, cc->cur_str);
                 cc->cur_str = NULL;
               }
               g->use_cnt++;
+              if (lint_on) lint_goto(p, g);
               gen_jmp(p, g->l);
               Lex(cc);
               goto sm_semicolon;
             }
             case KW_BREAK:
+              if (lint_on && !lb_break) lint(403, "There is no loop or switch here that this can leave");
               Lex(cc);
+              if (lint_on && !lb_break) goto sm_semicolon;
               if (!lb_break) LexExcept(cc, (U8 *)"'break' not allowed\n");
               gen_jmp(p, lb_break);
               goto sm_semicolon;
@@ -1656,8 +1850,9 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
               prs_no_warn(p);
               goto sm_semicolon;
             case KW_UNION:
-            case KW_CLASS: {
+            case KW_CLASS:
               Lex(cc);
+            sm_class: {
               CHashClass *c = prs_class(p, i, fsp_flags, FALSE);
               if (!p->fun && cc->token != ';') {
                 prs_glbl_var_lst(p, PRS0_NULL | PRS1_NULL, c, 0, fsp_flags);
@@ -1668,6 +1863,7 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
               goto sm_semicolon;
             }
             default:
+              if (lint_on && lint_out_of_place(cc, i)) break;
               goto sm_not_keyword_afterall;
           }
         } else {
@@ -1685,7 +1881,7 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
             }
             fsp_flags &= FSF_ASM;
           } else if (tmpex->type & (HTT_OPCODE | HTT_ASM_KEYWORD)) {
-            if (!p->fun) LexExcept(cc, (U8 *)"Use Asm Blk at ");
+            if (!p->fun) ERR(cc, 499, "Use Asm Blk at ");
             asm_emit(p, asm_join(p, CMPF_ASM_BLK | CMPF_ONE_ASM_INS));
             if (cc->token != ',') goto sm_done;
           } else
@@ -1693,6 +1889,19 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
         }
       } else {     /* identifier not in a hash table: local var or goto label */
         if (cc->local_var_entry) goto sm_prs_exp;
+        LintPos at;
+        if (lint_on) {
+          at = lint_pos;
+          switch (lint_unknown_stmt(p, &tmpex)) {
+            case LINT_NEXT: continue;
+            case LINT_IS_TYPE: goto sm_not_keyword_afterall;
+            case LINT_IS_CLASS:
+              i = KW_CLASS;
+              goto sm_class;
+            case LINT_IS_DONE: goto sm_semicolon;
+            case LINT_IS_EXP: goto sm_prs_exp;
+          }
+        }
         if (!p->fun) {
           if (Lex(cc) == ':') LexExcept(cc, (U8 *)"No global labels at ");
           LexExcept(cc, (U8 *)"Undefined identifier at ");
@@ -1702,8 +1911,9 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
           g = goto_new(p, cc->cur_str);
           cc->cur_str = NULL;
         } else if (g->defined)
-          LexExcept(cc, (U8 *)"Duplicate goto label at ");
+          SOFT(cc, 407, "Duplicate goto label at ");
         g->defined = TRUE;
+        if (lint_on) lint_label(g, at);
         label_here(p, g->l);
         if (Lex(cc) == ':')
           Lex(cc);
@@ -1721,8 +1931,10 @@ Bool prs_stmt(Prs *p, I64 try_cnt, Label *lb_break, I64 cmp_flags) {
       if (cmp_flags & CMPF_PRS_SEMICOLON) {
         if (cc->token == ';')
           Lex(cc);
-        else if (cc->token != ',')
-          LexExcept(cc, (U8 *)"Missing ';' at");
+        else if (cc->token != ',') {
+          if (!lint_on) LexExcept(cc, (U8 *)"Missing ';' at");
+          lint_no_semicolon(cc);
+        }
       }
       if (cc->token != ',') goto sm_done;
     } else

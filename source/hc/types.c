@@ -123,9 +123,9 @@ void member_add(CCmpCtrl *cc, CMemberLst *m, CHashClass *c, I64 mode) {
   CMemberLst **pm, *m2;
   if (MemberFind(st, c) && StrCmp(st, (U8 *)"pad") && StrCmp(st, (U8 *)"reserved") &&
       StrCmp(st, (U8 *)"_anon_")) {
-    if (mode == PRS1B_LOCAL_VAR) {
-      /* HolyC locals are function-scoped; redeclaring is an error in
-       * TempleOS too.  Report it the same way. */
+    if (lint_on) {
+      lint_at(lint_name, 307, c->type & HTT_FUN ? "The function has a '%s' already" : "The class has a '%s' already", st);
+      return;
     }
     LexExcept(cc, (U8 *)"Duplicate member at ");
   }
@@ -140,8 +140,10 @@ void member_add(CCmpCtrl *cc, CMemberLst *m, CHashClass *c, I64 mode) {
   if (mode == PRS1B_LOCAL_VAR) {
     m->member_class_base = cls_base(m->member_class);
     pm = &c->member_class_base_root;
-    if (Bt(&cc->opts, OPTf_WARN_DUP_TYPES) && MemberClassBaseFind(m->member_class_base, c))
-      LexWarn(cc, (U8 *)"Duplicate type at ");
+    if (Bt(&cc->opts, OPTf_WARN_DUP_TYPES) && MemberClassBaseFind(m->member_class_base, c)) {
+      if (lint_on) lint_at(lint_name, 314, "Another variable of this type: they can share one");
+      else LexWarn(cc, (U8 *)"Duplicate type at ");
+    }
     while ((m2 = *pm)) {
       if (m->member_class_base < m2->member_class_base)
         pm = &m2->left_class_base;

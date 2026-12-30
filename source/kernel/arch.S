@@ -201,7 +201,7 @@ except_longjmp:
  *   0 next, 8 last, 16 hndlr_catch, 24 hndlr_untry, 32 rsp, 40 rbp,
  *  48 rflags, 56 rsi, 64 rdi, 72 r10, 80 r11, 88 r12, 96 r13, 104 r14, 112 r15
  *
- * void except_run_catch(CExcept *t)
+ * void except_run_catch(CExcept *t, I64 block)
  * Runs a HolyC catch block as a subroutine, with the try function's
  * registers (so its locals are reachable) but on our deeper stack.
  * What the block leaves in them is what except_take() goes on with:
@@ -221,6 +221,7 @@ except_run_catch:
 	push	r10
 	push	r11
 	mov	rax,rdi
+	mov	rcx,rsi
 	mov	rbp,[rax+40]
 	mov	rsi,[rax+56]
 	mov	rdi,[rax+64]
@@ -231,7 +232,7 @@ except_run_catch:
 	mov	r14,[rax+104]
 	mov	r15,[rax+112]
 	push	rax
-	call	[rax+16]
+	call	rcx
 	cld
 	pop	rax
 	mov	[rax+56],rsi

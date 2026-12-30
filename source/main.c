@@ -16,8 +16,6 @@
 #include <time.h>
 #include <unistd.h>
 
-void adam_task_create(void);
-void adam_run(void (*fn)(void));
 void exports_init(void);
 void sys_syms_load(void);
 void SysDefinesLoad(void);
@@ -119,21 +117,26 @@ static void first_start(void) {
 
 /* ------------------------------------------------------------ boot */
 
-/* KMain, on Adam's stack. */
-static void boot(void) {
+/* What the compiler needs: types, the kernel's names, and files. */
+void compiler_init(void) {
   sys_hash_root = adam_task->hash_table;
   types_init(asm_hash);
   hc_init();
   exports_init();
   klabels_init();
   glbls_init();
-  DbgMode(TRUE);
   file_init();
   Fs->cur_dv = Let2Drv(':', TRUE);
   Fs->cur_dir = StrNew((U8 *)"/", NULL);
   SysDefinesLoad();
   sys_syms_load();     /* the names of TempleOS's kernel and compiler symbols */
   asm_init();          /* the assembler's opcodes, from ::/Compiler/OpCodes.DD */
+}
+
+/* KMain, on Adam's stack. */
+static void boot(void) {
+  DbgMode(TRUE);
+  compiler_init();
   UAsmHashLoad();      /* ... sorted for the unassembler */
   LBts(&sys_run_level, RLf_RAW);
   LBts(&sys_run_level, RLf_INTERRUPTS);
@@ -219,6 +222,7 @@ int main(int argc, char **argv) {
     case CMD_SEND:
     case CMD_LIST:
     case CMD_STOP: return host_out(client_main());
+    case CMD_LINT: return lint_main();
     case CMD_EXTRACT: return extract_main();
     case CMD_INSTALL:
     case CMD_RESET: install_main(); return 0;

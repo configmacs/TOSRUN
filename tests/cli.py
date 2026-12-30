@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from scratch import Drives, ROOT, TOS
 
 DRIVES = None
-COMMANDS = 'run build start send list stop extract install reset patches help'.split()
+COMMANDS = 'run build start send list stop lint extract install reset patches help'.split()
 
 
 class Box:
@@ -304,11 +304,11 @@ def test_help(b):
             takes[c] = help_options(b, c)
             vals.update({n: v for n, v in takes[c].items() if v})
     some = {'CODE': '1;', 'DIR': '.', 'L': 'D', 'SIZE': '1M', 'A,B': 'titanium', 'X,Y,W,H': '0,0,640,480', 'N': '2', 'SECS': '1',
-            'COLOR': 'RED', 'C': '3', 'CS': '5', 'T': '0.5', 'Z,Y,X': '1,2,3', '--format': 'gif', '--dither': 'none', '--max-size': '9'}
+            'COLOR': 'RED', 'C': '3', 'CS': '5', 'T': '0.5', 'Z,Y,X': '1,2,3', '--format': 'gif', '--dither': 'none', '--max-size': '9', 'TLnnn': 'TL101'}
     where = {n: [c for c in COMMANDS if n in takes.get(c, ())] for c in takes for n in takes[c]}
     assert len(where) > 50, where
     for c in COMMANDS:
-        rc = 2 if c == 'extract' else 1
+        rc = 2 if c in ('lint', 'extract') else 1
         for n, cmds in where.items():
             args = [c, n] + ([some.get(n) or some.get(vals[n], 'x')] if n in vals else [])
             if c in cmds:                   # it is read, and then nothing is done
