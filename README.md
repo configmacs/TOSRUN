@@ -224,6 +224,28 @@ These show what they find in a compilation buffer, where `RET` goes to a place. 
 
 `tos-lint-set-tree` chooses another TempleOS to check against, and `tos-lint-toggle-aot`, `-werror` and `-quiet` are for the options of these names. For a project, the choices are kept in its `.dir-locals.el`. If something doesn't work, `M-x tos-lint-doctor` shows what is used and tries it.
 
+### Sprites and pictures: `tos-draw`
+
+This shows what [`tos extract`](#sprites-and-pictures) draws. After `(require 'tos-draw)`, a `.GR` or `.GR.Z` file is shown as a picture when you visit it, and is never written over.
+
+| Command                      | What it does                                                          |
+|------------------------------|-----------------------------------------------------------------------|
+| `tos-draw-file`              | shows all sprites of a file, `.Z` or not                              |
+| `tos-draw-view`              | shows one of the buffer's large: that of the command at point, such as `$SP,"<1>",BI=1$`, or one that it asks for |
+| `tos-draw-toggle-animations` | meshes stand still, or spin again                                     |
+
+| Key           | What it does                                                           |
+|---------------|------------------------------------------------------------------------|
+| `RET`         | in the list: shows the sprite at point large, with its size, origin and what it is made of |
+| `n`, `p`      | in the list: to the next and the previous one                          |
+| `+`, `=`, `-` | larger, smaller                                                        |
+| `w`           | writes a PNG file, or a GIF, in which a mesh spins                     |
+| `g`, `q`      | reads the file again; quits                                            |
+
+The options are `tos-draw-scale` (as large as beside TempleOS's text, if you don't set it), `tos-draw-background` and `tos-draw-animate`. In a terminal, Emacs shows no pictures, and the buffers say so.
+
+A mode for TempleOS's documents can draw with this library, too. `tos-draw-render` draws many pictures in one run of the program and remembers them, `tos-draw-image` and `tos-draw-start-animation` show the results, and `tos-draw-buffer-bins`, `tos-draw-file-bins` and `tos-draw-bin-pointer` read the data.
+
 ## The full and the light TempleOS
 
 `disk/lite` is TempleOS without its demos, games, apps, Bible and AutoComplete's word lists. `disk/full` has these, and other versions of 4 files. The full TempleOS is both: `disk/lite` with `disk/full` over it.
@@ -313,7 +335,7 @@ The tests need Python 3.
 | Command                             | What it tests                                                 |
 |-------------------------------------|---------------------------------------------------------------|
 | `python3 tests/run.py -j 6`         | the HolyC tests: 135                                          |
-| `python3 tests/cli.py -j 6`         | command line, drives, instances, Emacs: 61                    |
+| `python3 tests/cli.py -j 6`         | command line, drives, instances, Emacs: 62                    |
 | `python3 tests/lint.py`             | `tos lint`: 15; a case for each rule is in `tests/lint`       |
 | `python3 tests/extract.py`          | `tos extract`: 12, one of them against TempleOS's `Sprite3()` |
 | `python3 tests/ossuite.py -j 8`     | TempleOS's own test suite: 155 steps                          |

@@ -343,7 +343,9 @@ def test_documents():
         fails('No such file', 'expand', d.path('Nix'))
         fails('Is a directory', 'list', d.dir)
         fails("can't write", 'sprite', '-o', d.path('nix', 'a.png'), plain)
-        assert extract('list', '-', input=doc) == extract('list', plain)
+        for data in (doc, packed(doc)):
+            assert extract('list', '-', input=data) == extract('list', plain)
+            assert extract('expand', '-', input=data) == doc
         assert extract('raw', '-', 2, input=doc) == two
         assert extract('sprite', '-', 1, input=doc) == extract('sprite', plain)
 
@@ -364,6 +366,7 @@ def test_gr():
         same(got, '123\n45.')
         assert colors[:9] == b'\xFF\0\0\xFF\1\x11\xFF\2\x22', colors
         assert extract('gr', d.put('C.GR.Z', packed(head + px))) == extract('gr', name) == extract('gr', '-', input=head + px)
+        assert extract('gr', '-', input=packed(head + px)) == extract('gr', name)
         fails('no .GR picture', 'gr', d.put('D.GR', b'x' * 50))
         fails('no .GR picture', 'gr', d.put('E.GR', b''))
         fails('damaged', 'gr', d.put('F.GR', struct.pack('<q6i', 0, 0, 0, 3, 8, 2, 1) + b'x' * 50))

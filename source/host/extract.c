@@ -28,12 +28,16 @@
 
 static const char *shown(const char *file) { return strcmp(file, "-") ? file : "stdin"; }
 
-/* What is in a file, a .Z file expanded; or what comes on stdin, for "-". */
+/* What is in a file, a .Z file expanded; or what comes on stdin, for "-".  That
+ * has no name: it is expanded if it looks compressed. */
 static U8 *file_need(const char *file, size_t *_size) {
   I64 size = 0;
-  if (!strcmp(file, "-")) return (U8 *)stdin_get(_size);
-  U8 *b = host_text_get(file, &size);
-  if (!b) host_die("can't read %s: %s", file, strerror(errno));
+  U8 *b;
+  if (!strcmp(file, "-")) {
+    U8 *const in = (U8 *)stdin_get(_size);
+    if (!(b = host_expand(in, *_size, &size))) return errno == ENOMEM ? host_need(NULL) : in;
+    free(in);
+  } else if (!(b = host_text_get(file, &size))) host_die("can't read %s: %s", file, strerror(errno));
   *_size = size;
   return b;
 }
@@ -240,8 +244,8 @@ static Buf picture, header, answer;
 /* tos extract sprite FILE [NUM], or - for a sprite on stdin; and gr */
 static int draw_one(const char *file, const char *num, Bool is_gr) {
   size_t size;
-  U8 *data = file_need(file, &size);
-  const Bool bare = !strcmp(file, "-") && !num;
+  const Bool bare = !is_gr && !strcmp(file, "-") && !num;       /* a sprite, and no file that has some */
+  U8 *data = bare ? (U8 *)stdin_get(&size) : file_need(file, &size);
   Bin all = {.have = size}, *bins = NULL;
   const Bin *b = &all;
   if (is_gr) gr_picture(data, size, &opts.draw, &picture, &header);
