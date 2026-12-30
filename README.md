@@ -2,6 +2,8 @@
 
 **TempleOS as a program for 64-bit Linux.** TOS shows the TempleOS desktop in a window, runs HolyC files from the command line, and makes HolyC programs into executables that run without TOS.
 
+> **This is alpha software.** It is under active development, and anything can change without notice: commands and their options, file formats, the Emacs libraries, and how programs behave. There is no stable version yet, and no promise that the next one works with what this one made. Expect bugs, and keep copies of what matters to you. Read [Alpha: what that means](#alpha-what-that-means) and [Known issues](#known-issues) before you rely on it.
+
 TempleOS is the operating system that Terry A. Davis wrote, with its own language, HolyC. TOS isn't an emulator or a virtual machine: TempleOS's kernel and its HolyC compiler are rewritten in C as a Linux program. Its windows, documents, graphics, demos, games and apps are TempleOS's own HolyC code, compiled at each start.
 
 - **The whole system:** TempleOS 5.03 with its demos, games and apps.
@@ -18,6 +20,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 
 ## Contents
 
+- [Alpha: what that means](#alpha-what-that-means)
 - [Quick start](#quick-start)
 - [Build](#build)
 - [Usage](#usage)
@@ -28,10 +31,17 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 - [The full and the light TempleOS](#the-full-and-the-light-templeos)
 - [Patches](#patches)
 - [Compatibility](#compatibility)
-- [Known limits](#known-limits)
+- [Known issues](#known-issues)
 - [Tests](#tests)
 - [Development](#development)
 - [The HolyC compilers of TOS and TempleOS](#the-holyc-compilers-of-tos-and-templeos)
+
+## Alpha: what that means
+
+- **Nothing is final.** Options, commands, messages, the data that `tos extract` prints, the rules of `tos lint` and the functions of the Emacs libraries can change or go away. Nothing is kept only so that old uses go on working.
+- **There are no upgrades.** A new version of TOS uses the C: that is there and brings its patches up to date, but doesn't convert anything else. If a new version doesn't get on with an old C:, the way out is `tos reset`, which carries nothing over: copy your files from the old one, `C.old-DATE`, yourself.
+- **Keep copies.** A HolyC program can write to C: and to every folder that you mount, and [nothing holds it back](#security). Work on folders that are in git, or that you have a copy of.
+- **It was tested on one computer:** all results in this README are from an Intel Core i5-12450H with Linux 6.12. There are none from other processors or distributions, and [some parts have no tests](#not-covered-by-tests).
 
 ## Quick start
 
@@ -306,27 +316,104 @@ These look like bugs, but TempleOS does the same:
 ### Different on purpose
 
 - An exception that nobody catches ends the task with a report. TempleOS enters the debugger. After a fault, G in the debugger throws 'Fault'.
+- **Nobody at the debugger.** Where nobody can type, as with `--headless` or in the background, a fault is only a report, and the program gets the exception 'Fault'. If somebody was there and has gone, the debugger waits 10 seconds, or 60 in the background, and then goes on as with G.
+- **Damage is limited.** A program can overwrite the system's memory, as in TempleOS. TOS puts right what it can and ends the program; TempleOS stops sooner or later. Running out of stack is a fault. What an ended program has given to the system, such as a key device or a wall paper, goes on working. This isn't complete: a program can still bring TOS down.
 - A `#define` that leads back to itself is the error "Endless #define".
+- An assignment to a calculated value, such as `a*b+=c`, is an error ("Invalid lval"). See [Statements and declarations](#statements-and-declarations).
+- `PassTrace()` and the options `OPTf_NO_BUILTIN_CONST` and `OPTf_USE_IMM64` have no effect. They are about passes of TempleOS's compiler that TOS's doesn't have. In `Cmp()` they work, and `Trace()` and `Echo()` work everywhere.
 - The CPU's alignment check (the AC flag) is ignored: turning it on has no effect.
 - [RAM disks](#ram-disks-differences-from-templeos) are safer.
 - With the patches, F64s are compared by value: -0.0 equals 0, and a NaN equals nothing.
+- A few functions of Adam, TempleOS's HolyC part, are replaced or changed while they are compiled (`source/hc/adam_patch.c`), most of them for the larger canvas. If you edit such a function on your C:, TOS uses its own all the same; or, where it only changes a line that it no longer finds, it says that the change is left out.
 
-## Known limits
+### Hardware
 
-In TOS:
+TOS is a Linux program in user mode. HolyC code thinks that it runs in ring 0, but it doesn't reach the computer's hardware:
 
-- The automated tests run without a screen. The window, keyboard, mouse and sound on a real desktop are not covered by them.
-- When memory runs out inside a C function, or a task is killed there, a few small blocks can stay allocated until the task ends.
-- `PassTrace()` and the options `OPTf_NO_BUILTIN_CONST` and `OPTf_USE_IMM64` have no effect. They are about passes of TempleOS's compiler that TOS's doesn't have. In `Cmp()` they work, and `Trace()` and `Echo()` work everywhere.
-- An assignment to a calculated value, such as `a*b+=c`, is an error ("Invalid lval"). See [Statements and declarations](#statements-and-declarations).
-- A regular polygon with 11, 15, 22 or 30 sides lacks one of them. See [Deviations of TOS's own](#deviations-of-toss-own).
-- Several TOS that run at the same time share C:. At its start each reads all text files there, and TempleOS's `ACInit` doesn't check that a file it has listed still exists. If another TOS deletes it in that moment, the start stops with a page fault in `ACSingleFileAdd`. With G in the debugger it goes on.
+| What                     | In TOS                                                                 |
+|--------------------------|------------------------------------------------------------------------|
+| Ports                    | the PC speaker and its timer (42h, 43h, 61h), the clock (70h, 71h), and the VGA's palette and planes (3C0h to 3DAh). All others read as FFh, and writing to them does nothing |
+| The clock                | can be read, not set: it is Linux's                                    |
+| PCI                      | no devices: `PCIReadU32` gives FFFFFFFFh, `PCIClassFind` finds nothing |
+| Drives                   | no ATA or CD drives, no FAT32. What installs TempleOS on a disk, or reads or burns a CD (`BootHDIns`, `DVDImageRead`, `DVDImageWrite`), has nothing to work on |
+| Memory of devices        | `Mem32DevAlloc` and `Mem64DevAlloc` give NULL. The pages of the local APIC and the IOAPIC are plain memory |
+| Interrupts               | `IntEntrySet` works for `INT n` and `MPInt`. No device raises one: a handler for the keyboard's or the timer's is never called |
+| Page tables, MSRs, rings | there are no page tables to change; `WRMSR` does nothing and `RDMSR` gives 0; ring 3 is only imitated |
+| `BootRAM`                | an error: TOS can't start another kernel                               |
+| `Reboot`, Ctrl-Alt-Del   | start TOS again                                                        |
+| Network, USB             | none, as in TempleOS                                                   |
 
-In programs made with `tos build`:
+- **Address 0 and what follows** is not there: reading through a NULL pointer is a fault. In TempleOS that memory can be read.
+- **Data lies above 4 GB,** so an address of it doesn't fit in an I32 or U32. Code, functions and global variables are below 2 GB, as in TempleOS.
+- **Interrupts of tasks that don't yield.** Tasks take turns only when they yield, as in TempleOS. Ctrl-Alt-C and Ctrl-Alt-X reach one that doesn't, but if it is in a long function of the kernel, that can take 2 seconds or more.
+
+### Files and text
+
+- **Names.** On Linux folders, a name is looked up as it is written first, and then without regard to capital and small letters. If there are `A.TXT` and `a.TXT`, both are listed, and each is found by its exact name. On RedSea only the exact name counts.
+- **Names that TempleOS can't have** are not shown: those of more than 37 characters, with a blank at either end, or with characters such as `?` and `:`. Pipes, devices, and links that lead nowhere are left out, too. So a folder can look empty and not be, and `Del` says that it can't delete it.
+- **Characters.** TempleOS has 8-bit characters, much like code page 437, and TOS doesn't convert files: a UTF-8 "é" is two characters there, in texts and in names. What a program prints on standard output is converted to UTF-8.
+- **Compressed files.** Files whose names end in `.Z` are compressed by TempleOS, which is how it keeps its own sources. Linux programs can't read them; `tos extract expand` can. `$` and what follows it is DolDoc, TempleOS's document format, and other editors show it as it is.
+- **Links** are followed, also out of the mounted folder. `DelTree` removes a link and leaves alone what it leads to.
+- **Writing** goes right into the file. If TOS is killed in the middle of it, the file is cut short. A date is kept to the second.
+- **Attributes** are not stored. A file is read-only if nobody has the right to write to it in Linux.
+- **No blocks.** `DskChk` of a Linux folder reads each file instead, `DrvView` has nothing to show, and `DrvUnused` gives the free space of the Linux disk.
+- **C: is shared** by all TOS that run. Two that write the same file don't notice each other: the last one wins.
+
+### Screen, keyboard and sound
+
+- **The canvas is larger than the screen.** What a program draws outside of 640x480 is kept, up to 32,768 pixels from the origin, and `--view` shows it. Programs that count on being cut off at the edge can look different with a larger view. What is outside is lost when there is no memory for it, and TOS says so once.
+- **An American keyboard.** TempleOS knows no other. The window goes by the place of a key, whatever layout your desktop has. In Emacs, and with `--type`, it goes by the character, and only those of ASCII can be typed.
+- **Your desktop comes first.** It keeps the keys that it uses itself, such as Alt-Tab, and often some with Ctrl-Alt. Send these with `tos send ID --type '{CTRL+ALT+x}'`.
+- **Closing the window ends TOS at once,** like switching the computer off: what you haven't saved is lost. One of `tos start` goes on without its window.
+- **The clipboard** is TempleOS's own. It has no connection to that of the desktop.
+- **Sound** is one square wave, that of the PC speaker. If there is neither PulseAudio nor ALSA, TOS is silent.
+
+## Known issues
+
+### To be fixed
+
+- **`RegPoly()`** leaves one side out with 11, 15, 22 or 30 sides, and with some more than 30. See [Deviations of TOS's own](#deviations-of-toss-own).
+- **Several TOS that start at the same time** share C:. At its start each reads all text files there, and TempleOS's `ACInit` doesn't check that a file it has listed still exists. If another TOS deletes it in that moment, the start stops with a page fault in `ACSingleFileAdd`. With G in the debugger it goes on.
+- **Little memory.** When memory runs out inside a C function, or a task is killed there, a few small blocks can stay allocated until the task ends.
+- **`DrvRep`** calls Linux folders RedSea drives on ATA disks, with block numbers that mean nothing.
+- **`tos build`:** `::/Demo/Games/TreeCheckers.HC` can't be made into a program, as it asks for the board's size while it is compiled. The hot keys Ctrl-Alt-S, G, A and B are missing.
+- **`tos lint`** has false alarms in rare cases. Without a TempleOS to check against (`--no-tree`), it finds errors in a few of TempleOS's own files that are none, such as `Adam/DolDoc/DocHighlight.HC`.
+
+### Security
+
+**TOS is no sandbox.** Its drives look like all there is, but a HolyC program is machine code that runs with your rights: with `asm` it can do whatever you can do on your computer. That is so in `tos FILE.HC`, in `tos build` (a source can run code while it is compiled, with `#exe`), and in the programs that this makes. Run only what you trust.
+
+- `tos lint` and `tos extract` don't run anything that is in the files.
+- Other users, but for root, can't get at a TOS in the background. But every program that runs as you can send it code.
+
+### Not covered by tests
+
+- The window, the keyboard, the mouse and the sound on a real desktop. The automated tests run without a screen.
+- TempleOS itself. What TOS should do was compared with it in QEMU, but that needs a disk image, so the tests in `tests/qemu.py` and `tests/aot.py -i` are not part of a normal run, and were not run for this version.
+
+### What the system must allow
+
+- **Memory that is writable and executable.** TempleOS needs it. Where a security policy forbids that, TOS ends and says so.
+- **Address space.** TOS reserves far more than it uses: tools show some 70 GB of virtual memory, but the desktop takes about 80 MB. With `ulimit -v` of 4 GB or less, what is drawn outside the screen isn't kept; with 500 MB, TOS doesn't start.
+- **Memory.** Under a limit for data (`ulimit -d`) of less than about 450 MB, TOS often doesn't start, and says so. A program that wants more memory than Linux has free gets 'OutMem'.
+- **Processor time.** The desktop is drawn all the time, so TOS is never quite idle: without a window it took about a tenth of one core.
+- **Processors.** TOS uses one thread for each, up to 128. `--cpus` sets another number.
+
+### In programs made with `tos build`
 
 - There is no assembler and no unassembler. `asm` in code that is compiled while the program runs is an error, and `U()` and `Uf()` don't work, so `::/Demo/Lectures/NegDisp.HC` stops there. `asm` in the program's own source is fine.
-- `::/Demo/Games/TreeCheckers.HC` can't be made into a program. It asks for the board's size while it is compiled.
-- The hot keys Ctrl-Alt-S, G, A and B are missing.
+- `Cmp()` and `Load()` work only in `#exe{}`, while the program is made.
+- What the compiler must know is settled when the program is made: `#exe`, the sizes of arrays, `case` values. The rest happens when it runs.
+- TempleOS's tools for its user, such as the file manager, AutoComplete and the sprite editor, are in a program only if it uses them itself. Otherwise their keys do nothing.
+- A window needs an X server; under Wayland that is Xwayland. Without `DISPLAY` a program that draws says so and goes on without a window. Sound needs `pacat` or `aplay`.
+- `tos build` needs its own symbol table: a `tos` that was stripped completely can't do it. See [Making a package](#making-a-package).
+
+### In `tos lint`, `tos extract` and Emacs
+
+- **`tos lint --all`** finds 97 errors and 23 warnings in TempleOS. These are faults of its files, or files that are not meant to be compiled alone.
+- **`tos lint` runs nothing,** so it can't tell what depends on the time or on input, and an empty result doesn't mean that a program works.
+- **`tos extract`** cuts a picture off 2,048 pixels around its origin and stops after 128 million pixels, unless you give `--max-size` and `--max-work`.
+- **In Emacs, held keys.** Emacs doesn't tell when a key is let go. `tos-run` asks the X server; under Wayland that works only while a window of Xwayland has the focus. Where it can't, a key counts as held as long as it repeats, which games notice.
 
 ## Tests
 
@@ -453,16 +540,19 @@ What matters in use:
 - **Output.** Both write modules (`.BIN`) and so can build TempleOS: TOS with TempleOS's own compiler. Only TOS's makes Linux executables.
 - **Insight.** `Trace()` and `Echo()` show the machine code and the source while a function compiles, in both. Only TempleOS's shows the intermediate code after each pass.
 - **Behaviour.** TOS copies TempleOS's rules for types and for the order of evaluation, odd ones included. Where TempleOS's code loses data or faults, TOS's calculates the right value: [Faults of TempleOS that TOS corrects](#faults-of-templeos-that-tos-corrects).
+
 ### Basis of the comparison
 
 |             | TempleOS                                | TOS                                    |
 |-------------|-----------------------------------------|----------------------------------------|
 | Version     | 5.03, as in `disk/lite`                 | as in this repository                  |
 | Source      | `Compiler/`: 31 `.HC` and 2 `.HH` files | `source/hc/`: 13 `.c` and 5 `.h` files |
-| Lines       | 18,634                                  | 13,767                                 |
-| Bytes       | 497,789                                 | 502,820                                |
+| Lines       | 18,634                                  | 14,525                                 |
+| Bytes       | 497,789                                 | 531,775                                |
 | Written in  | HolyC, with inline assembly             | C (gnu11)                              |
 | Compiled by | itself                                  | gcc, `-O2`                             |
+
+`check.c` and `check.h`, the rules of `tos lint` with 2,051 lines, are not counted, here and below.
 
 How the facts were found:
 
@@ -514,7 +604,7 @@ The test machine has an Intel Core i5-12450H and Linux 6.12. Time was measured o
    | OptPass5: operands merged                  bytes, labels, fields to fill in
    | OptPass6: registers for values               | emit.c: short jumps, addresses
  the same list, much shorter                    code heap
-   | OptPass789A, 5 times or more                 | obj.c, link.c: only for -o
+   | OptPass789A, 5 times or more                 | obj.c, link.c: only for tos build
  code heap, or a .BIN file                      ELF file
 ```
 
@@ -524,19 +614,19 @@ The same work, side by side:
 
 | Task             | TempleOS                                  |      Lines | TOS                                                          |      Lines |
 |------------------|-------------------------------------------|-----------:|--------------------------------------------------------------|-----------:|
-| Lexer            | `Lex`, `LexLib`                           |      1,470 | `lex.c`                                                      |      1,631 |
-| Parser           | `PrsStmt`, `PrsVar`, `PrsExp`, `PrsLib`   |      3,444 | `prs_stmt.c`, `prs_exp.c`, `types.c`                         |      3,696 |
-| Optimiser        | `OptPass012` to `OptPass6`, `OptLib`      |      3,439 | `regs.c`, `flow.c`; the rest is in the parser and in `gen.c` |        511 |
+| Lexer            | `Lex`, `LexLib`                           |      1,470 | `lex.c`                                                      |      1,809 |
+| Parser           | `PrsStmt`, `PrsVar`, `PrsExp`, `PrsLib`   |      3,444 | `prs_stmt.c`, `prs_exp.c`, `types.c`                         |      4,156 |
+| Optimiser        | `OptPass012` to `OptPass6`, `OptLib`      |      3,439 | `regs.c`, `flow.c`; the rest is in the parser and in `gen.c` |        515 |
 | Machine code     | `OptPass789A`, `Back*`, `Templates`       |      5,758 | `gen.c`, `emit.c`                                            |      3,415 |
-| Assembler        | `Asm*`                                    |      1,715 | `asm.c`                                                      |      1,654 |
+| Assembler        | `Asm*`                                    |      1,715 | `asm.c`                                                      |      1,731 |
 | Unassembler      | `UAsm`                                    |        682 | `kernel/uasm.c` (598 lines, not counted here)                |            |
-| Driver, messages | `CMain`, `CMisc`, `CInit`, `CExcept`, ... |      2,126 | `exe.c`                                                      |      1,241 |
+| Driver, messages | `CMain`, `CMisc`, `CInit`, `CExcept`, ... |      2,126 | `exe.c`                                                      |      1,267 |
 | For `Cmp()`      |                                           |            | `module.c`                                                   |        607 |
 | For `tos build`  |                                           |            | `obj.c`                                                      |        552 |
-| Changes to Adam  |                                           |            | `adam_patch.c`                                               |        460 |
-| **Total**        |                                           | **18,634** |                                                              | **13,767** |
+| Changes to Adam  |                                           |            | `adam_patch.c`                                               |        473 |
+| **Total**        |                                           | **18,634** |                                                              | **14,525** |
 
-Headers are counted with the files they belong to. The front ends have the same size, since one is modelled on the other. The difference is in the middle and the back: 9,197 lines against 3,926. The linker for `tos build` is another 1,897 lines in `source/host`.
+Headers are counted with the files they belong to. The front ends are alike, since one is modelled on the other; TOS's is larger, partly for what `tos lint` needs. The difference is in the middle and the back: 9,197 lines against 3,930. The linker for `tos build` is another 1,899 lines in `source/host`.
 
 ### Front end
 
@@ -809,7 +899,7 @@ Both work the same way: read a statement, compile it, call it, free it. Function
 | Top-level code   | runs when the module is loaded               | runs when the program starts                                       |
 | Limits           | 128 KB for the table of patches, not checked | no assembler or unassembler at run time                            |
 
-A program that prints "Hello" has 106,988 bytes with `tos build`.
+A program that prints "Hello" has 108,716 bytes with `tos build`.
 
 `Cmp()` is there in TOS, too: it is TempleOS's compiler itself. TOS's compiler reads its source, as it is on the drive, the first time a task calls `Cmp()`. It then builds itself in 0.1 seconds, as a module that `Load()` loads. `tests/aot.py` compares what comes out with what TempleOS makes of the same source:
 
@@ -904,7 +994,7 @@ Eleven of the project's tests hold about 1,600 such values, taken from TempleOS'
 
 One is known that can be seen. TempleOS calculates with 80 bits as long as values stay on the x87's stack, and TOS with 64, so the last bit of an F64 can differ. Where the F64 is cut to an integer, that can make it 1 less. TempleOS's `RegPoly()` gets the number of sides like that, from `2*π*sides/(2*π)`. With 11, 15, 22 or 30 sides, and with 76 more of the numbers up to 1,000, TOS draws one too few, and the polygon stays open. `tos extract` draws all of them.
 
-None of the 72,000 [random programs](#random-programs) differs by a fault of TOS's compiler. What differs by intent, and what is missing, is under [Different on purpose](#different-on-purpose) and [Known limits](#known-limits).
+None of the 72,000 [random programs](#random-programs) differs by a fault of TOS's compiler. What differs by intent, and what is missing, is under [Compatibility](#compatibility) and [Known issues](#known-issues).
 
 ### Messages and debugging
 
@@ -1025,6 +1115,6 @@ In three of the four programs with other last bits, the cause is the literal 0.2
 
 **TempleOS's compiler** is complete in itself. It needs nothing but TempleOS, builds the whole system and itself, and shows each step of its work. Its list of codes makes work across statements easy. The price is time, and many special cases, some of them wrong.
 
-**TOS's compiler** does one job: to run HolyC on Linux as TempleOS would. It does this faster and with fewer faults, in a quarter fewer lines, but as many bytes. The price is that much of its difficulty lies in copying what another compiler does by accident.
+**TOS's compiler** does one job: to run HolyC on Linux as TempleOS would. It does this faster and with fewer faults, in a fifth fewer lines, but a few more bytes. The price is that much of its difficulty lies in copying what another compiler does by accident.
 
 Where only TempleOS's compiler will do, TOS runs that one: `Cmp()` builds TempleOS's compiler and kernel in TOS as TempleOS does, byte for byte.
