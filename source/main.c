@@ -38,8 +38,8 @@ static void *quit_thread(void *arg) {
   while (nanosleep(&ts, &ts) && errno == EINTR)
     ;
   if (opts.dump) crash_dump_all();
-  if (opts.nprogs && (opts.output || !__atomic_load_n(&first_job.begun, __ATOMIC_ACQUIRE))) {
-    host_log("tos: --quit %g: time was up before the program %s", opts.quit, opts.output ? "was made" : "began");
+  if (opts.nprogs && !__atomic_load_n(&first_job.begun, __ATOMIC_ACQUIRE)) {
+    host_log("tos: --quit %g: time was up before the program began", opts.quit);
     tos_exit(1);
   }
   tos_exit(steps_failed);
@@ -58,38 +58,44 @@ static Bool bootable(const char *dir) {
          (in_dir(dir, "Kernel/KernelA.HH.Z") || in_dir(dir, "Kernel/KernelA.HH"));
 }
 
+/* The folder with C:. */
+static void root_init(void) {
+  char *e = getenv("TOS_ROOT");
+  if (opts.root) return;
+  if (e && !(opts.root = realpath(e, NULL))) host_die("TOS_ROOT %s: %s", e, strerror(errno));
+  if (!e) opts.root = host_user_dir();
+}
+
+/* tos install, tos reset */
+static void install_main(void) {
+  if (opts.nwords) {
+    install_to(opts.words[0], opts.light);
+    return;
+  }
+  root_init();
+  if (!install_c(opts.root, opts.light, opts.cmd == CMD_RESET))
+    host_log("tos: there is a C: already (%s/C), and it stays as it is; tos reset puts a new one in its place", opts.root);
+}
+
 static void drives_init(void) {
   const Bool own = opts.boot == 'C';             /* not one of the user's folders */
   char **const drive = &opts.drives[opts.boot - 'A'];
-  if (!opts.root) {
-    char *e = getenv("TOS_ROOT");
-    if (e && !(opts.root = realpath(e, NULL))) host_die("TOS_ROOT %s: %s", e, strerror(errno));
-    if (!e) opts.root = host_user_dir();
-  }
-  if (opts.install) install_to(opts.install, opts.light);
-  opts_drives();
+  root_init();
   if (opts.boot < 'C') host_die("--boot %c: %c: is in memory, and empty at the start", opts.boot, opts.boot);
   if (opts.boot > 'L') host_die("--boot %c: the letters are C to L", opts.boot);
   if (!own && !*drive) host_die("--boot %c: nothing is mounted as %c:; use --mount %c:DIR", opts.boot, opts.boot, opts.boot);
-  if (!own && !bootable(*drive)) host_die("no TempleOS on %c: (%s); tos --install DIR puts it in a folder", opts.boot, *drive);
-
-  if (opts.reset) install_c(opts.root, opts.light, C_RESET);
-  Bool run = opts.nprogs || opts.nsteps || opts.boot_given || opts.exit_shot || opts.quit > 0;
-  for (int i = 0; i < 26; i++) run |= opts.drives[i] != NULL;
-  if ((opts.install || opts.reset) && !run) exit(0);
+  if (!own && !bootable(*drive)) host_die("no TempleOS on %c: (%s); tos install DIR puts it in a folder", opts.boot, *drive);
 
   /* The first start makes C:, unless TOS boots from another drive: then
-   * only if --light or --full asks for it.  With --install and
-   * --factory-reset, those are about what these make. */
-  const Bool asked = (opts.light || opts.full) && !opts.install && !opts.reset;
-  if (own || asked) install_c(opts.root, asked && opts.light, asked ? C_NEW : C_KEEP);
+   * only if --light asks for it. */
+  if (own || opts.light) install_c(opts.root, opts.light, FALSE);
   if (opts.root) {
     char c[4200];
     snprintf(c, sizeof c, "%s/C", opts.root);
     opts.drives['C' - 'A'] = realpath(c, NULL);
     if (own && !*drive) host_die("can't open C: (%s): %s", c, strerror(errno));
   }
-  if (own && !bootable(*drive)) host_die("no TempleOS on C: (%s); tos --factory-reset installs it again", *drive);
+  if (own && !bootable(*drive)) host_die("no TempleOS on C: (%s); tos reset installs it again", *drive);
   if (own || host_is_installed(*drive)) {
     char name[3] = {opts.boot, ':', 0};
     patches_hold(*drive, name);
@@ -209,11 +215,13 @@ int main(int argc, char **argv) {
   signals_no_limit();
   opts.cpus = cpus_allowed();
   opts_parse(argc, argv);
-  if (opts.list || opts.ncloses || opts.to) {
-    int res = client_main();
-    if (!fflush(stdout) && !ferror(stdout)) return res;
-    fputs("tos: can't write to stdout\n", stderr);
-    return 1;
+  switch (opts.cmd) {
+    case CMD_SEND:
+    case CMD_LIST:
+    case CMD_STOP: return host_out(client_main());
+    case CMD_INSTALL:
+    case CMD_RESET: install_main(); return 0;
+    case CMD_PATCHES: patches_list(); return host_out(0);
   }
   drives_init();
   if (opts.output) obj_on = TRUE;               /* hc/obj.h: keep notes of what is compiled */

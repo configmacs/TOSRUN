@@ -1,4 +1,4 @@
-/* link.h --- shared by the parts of tos -o's linker: link.c, linkdata.c. */
+/* link.h --- shared by the parts of tos build's linker: link.c, linkdata.c. */
 #ifndef HOST_LINK_H
 #define HOST_LINK_H
 #include "../tos.h"

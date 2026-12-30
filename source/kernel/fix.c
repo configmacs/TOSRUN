@@ -31,7 +31,7 @@ F64 dec_f64(DecNum *d, I64 e) {
   return strtod(b, NULL);
 }
 
-/* The powers of ten.  A program that tos -o makes gets them from the TOS
+/* The powers of ten.  A program that tos build makes gets them from the TOS
  * that makes it. */
 F64 pow10_tab[618];
 #ifndef TOS_RT

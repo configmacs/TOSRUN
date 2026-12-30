@@ -1,5 +1,5 @@
 /* remote.c --- instances: each TOS that runs has an ID, and other programs
- * reach it by that: tos --to ID, tos --list, front ends such as Emacs.
+ * reach it by that: tos send ID, tos list, front ends such as Emacs.
  *
  * A TOS listens on a Unix socket, ID.sock, in a folder that only the user
  * can open: /run/user/UID/tos ($XDG_RUNTIME_DIR), or /tmp/tos-UID.  Both
@@ -455,21 +455,19 @@ static void remote_stop(void) {
   if (opts.background && !rebooting) unlink(id_file(p, my_id, ".log"));
 }
 
-/* Reboot() starts TOS over in this process: the arguments for that, with
- * which it keeps its ID, its window and its drives. */
-char **remote_reboot(char **argv) {
+/* Reboot() starts TOS over in this process: the command line for that, with
+ * the arguments of the first one that are to be there again.  It keeps its
+ * ID (TOS_REBOOT), its window and its drives. */
+char **remote_reboot(char **args) {
   static char drv[26][4200];
   static char *res[1024];
   int n = 0;
   rebooting = TRUE;
-  res[n++] = argv[0];
-  if (*my_id) {
-    res[n++] = "--id";
-    res[n++] = my_id;
-  }
+  setenv("TOS_REBOOT", my_id, 1);
+  res[n++] = "tos";
+  res[n++] = opts.background ? "start" : "run";
   if (opts.background) {
     background_ready();
-    setenv("TOS_BACKGROUND", "1", 1);
     if (video_shown()) res[n++] = "--show";
   }
   for (int i = 0; i < 26; i++)
@@ -477,7 +475,7 @@ char **remote_reboot(char **argv) {
       snprintf(drv[i], sizeof drv[i], "--mount=%c:%s", 'A' + i, opts.drives[i]);
       res[n++] = drv[i];
     }
-  for (char **a = argv + 1; *a && n < (int)ARRAY_LEN(res) - 1; a++) res[n++] = *a;
+  for (char **a = args; *a && n < (int)ARRAY_LEN(res) - 1; a++) res[n++] = *a;
   res[n] = NULL;
   return res;
 }
@@ -511,15 +509,16 @@ static Bool claim(const char *id) {
   return TRUE;
 }
 
-/* Take an ID: --id's, or a random one that is free. */
+/* Take an ID: --id's, the one from before Reboot(), or a random one that is
+ * free. */
 void remote_claim(void) {
-  const Bool must = opts.background || opts.id;
+  const Bool must = opts.background;
+  const char *id = opts.id ? opts.id : opts.rebooted && *opts.rebooted ? opts.rebooted : NULL;
   if (!sock_dir()) {
     if (must) host_die("no private folder for the sockets of TOS (in $XDG_RUNTIME_DIR or /tmp)");
     return;
   }
-  if (opts.id && !claim(opts.id))
-    host_die(errno == EADDRINUSE ? "there is a TOS with the ID %s already" : "can't use the ID %s", opts.id);
+  if (id && !claim(id) && must) host_die(errno == EADDRINUSE ? "there is a TOS with the ID %s already" : "can't use the ID %s", id);
   for (int i = 0; lsock < 0 && i < 100; i++) {
     static const char set[] = "abcdefghijkmnpqrstuvwxyz23456789";      /* 32, none of them alike */
     U8 r[4];
@@ -542,7 +541,7 @@ void remote_start(void) {
   pthread_detach(t);
 }
 
-/* ------------------------------------------------------------ --background */
+/* ------------------------------------------------------------ tos start */
 
 static int ready_fd = -1;
 
@@ -552,10 +551,7 @@ void background(void) {
   int p[2];
   char log[sizeof(((struct sockaddr_un *)0)->sun_path)], b;
   signals_no_pipe();
-  if (getenv("TOS_BACKGROUND")) {       /* it is there already, and rebooted */
-    unsetenv("TOS_BACKGROUND");
-    return;
-  }
+  if (opts.rebooted) return;             /* it is there already */
   id_file(log, my_id, ".log");
   if (pipe2(p, O_CLOEXEC)) host_die("can't go to the background: %s", strerror(errno));
   fflush(NULL);
@@ -662,7 +658,7 @@ static int get(Conn *c, char **_data, size_t *_n) {
 
 static void to_connect(Conn *c, const char *id) {
   c->fd = id_connect(id);
-  if (c->fd < 0) host_die("no TOS with the ID %s; tos --list shows those that run", id);
+  if (c->fd < 0) host_die("no TOS with the ID %s; tos list shows those that run", id);
 }
 
 static int gone(const char *id) {
@@ -711,7 +707,7 @@ static int whole(const char *s) {
   return !last ? -1 : depth <= 0 && (last == ';' || last == '}');
 }
 
-/* --to ID and nothing else: each line of stdin runs, and more lines go
+/* tos send ID and nothing else: each line of stdin runs, and more lines go
  * with it while something in it is open. */
 static int talk_main(const char *id) {
   static Conn c;
@@ -755,13 +751,13 @@ static char *full_name(const char *file) {
   return r ? r : host_need(strdup(file));
 }
 
-/* --to ID: mount, start the programs, do the steps while they run, and
+/* tos send ID: mount, start the programs, do the steps while they run, and
  * wait for the programs to end. */
-static int to_main(const char *id) {
+static int send_main(const char *id) {
   static Conn jobs, steps;
   pthread_t th;
   int res = 0;
-  Bool any = opts.nprogs || opts.nsteps || opts.nmounts || opts.ncloses || opts.list;
+  Bool any = opts.nprogs || opts.nsteps || opts.nmounts;
   for (int i = 0; i < 26; i++) any |= opts.drives[i] != NULL;
   if (!any) return talk_main(id);
   to_connect(&steps, id);
@@ -816,8 +812,8 @@ static int to_main(const char *id) {
   return res;
 }
 
-/* --close ID */
-static int close_main(const char *id) {
+/* tos stop ID */
+static int stop_main(const char *id) {
   Conn c = {0};
   char *s = NULL;
   size_t n;
@@ -852,20 +848,20 @@ static int ids_get(char **ids, int max) {
   return n;
 }
 
-/* --close all */
-static int close_all(void) {
+/* tos stop all */
+static int stop_all(void) {
   char *ids[1000];
   int n = ids_get(ids, ARRAY_LEN(ids)), res = 0;
   for (int i = 0; i < n; i++) {
     int fd = id_connect(ids[i]);
     if (fd < 0) continue;                  /* it is gone already */
     close(fd);
-    res |= close_main(ids[i]);
+    res |= stop_main(ids[i]);
   }
   return res;
 }
 
-/* --list */
+/* tos list */
 static int list_main(void) {
   char *ids[1000], p[sizeof(((struct sockaddr_un *)0)->sun_path)];
   int n = ids_get(ids, ARRAY_LEN(ids));
@@ -903,8 +899,8 @@ static int list_main(void) {
 
 int client_main(void) {
   int res = 0;
-  if (opts.to) res |= to_main(opts.to);
-  for (int i = 0; i < opts.ncloses; i++) res |= strcmp(opts.closes[i], "all") ? close_main(opts.closes[i]) : close_all();
-  if (opts.list) res |= list_main();
+  if (opts.cmd == CMD_SEND) return send_main(opts.words[0]);
+  if (opts.cmd == CMD_LIST) return list_main();
+  for (int i = 0; i < opts.nwords; i++) res |= strcmp(opts.words[i], "all") ? stop_main(opts.words[i]) : stop_all();
   return res;
 }

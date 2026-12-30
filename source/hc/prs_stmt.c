@@ -340,7 +340,7 @@ static void dft_note(CCmpCtrl *cc, CMemberLst *m) {
   if (v->addr)
     obj_dft_add(m, v->base, v->addr, v->cls);
   else
-    host_log("tos: %s,%ld: a default argument that tos -o can't keep", (char *)cc->lex_include_stk->full_name,
+    host_log("tos: %s,%ld: a default argument that tos build can't keep", (char *)cc->lex_include_stk->full_name,
              (long)cc->lex_include_stk->line_num);
 }
 
@@ -1037,7 +1037,7 @@ static void prs_glbl_var_lst(Prs *p, I64 saved_mode, CHashClass *saved_tmpc, I64
     I64 j = size_mul(fun_ptr ? 8 : tmpc->size, cnt);
     CHashGlblVar *g = (CHashGlblVar *)CAlloc(sizeof(CHashGlblVar), CODE_TASK), *own = NULL;
     Bool has_alias = FALSE;
-    const Bool data_heap = !obj_on && Bt(&cc->opts, OPTf_GLBLS_ON_DATA_HEAP);      /* (tos -o places them itself) */
+    const Bool data_heap = !obj_on && Bt(&cc->opts, OPTf_GLBLS_ON_DATA_HEAP);      /* (tos build places them itself) */
     switch (MODE0(mode)) {
       case PRS0__EXTERN:
         g->data_addr = (U8 *)val;

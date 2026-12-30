@@ -6,7 +6,7 @@
  * prompt flag of its compiler control.  Panic() and Dbg() reach it with
  * INT I_DBG; here they call Fault2() directly.
  *
- * Programs that tos -o makes have the reports, but no debugger: rt/fault.c. */
+ * Programs that tos build makes have the reports, but no debugger: rt/fault.c. */
 #include "../tos.h"
 #include "kernel.h"
 #include "../hc/hc.h"
@@ -422,7 +422,7 @@ Bool dbg_tells(void) {
  * that did, or the window; or all is typed that was to be.  Nothing else goes on as long
  * as it waits: so, after a while, it does what G does, or G2 at a break
  * point.  In the background that is longer: people type there with one
- * tos --to ID after the other.  *since: when nobody was there first, 0 at
+ * tos send ID after the other.  *since: when nobody was there first, 0 at
  * the start.
  *
  * A program can wait here too, with EdLite(), or as it has turned the modes

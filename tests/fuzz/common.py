@@ -49,7 +49,7 @@ def drives(k):
     if not (os.path.exists(top + '/ready') and os.path.isdir(top + '/C')):
         shutil.rmtree(top, ignore_errors=True)
         os.makedirs(top)
-        r = subprocess.run([TOS, '--install', top + '/C', '--no-patch'],
+        r = subprocess.run([TOS, 'install', top + '/C', '--no-patch'],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if r.returncode:
             sys.exit('fuzz: ' + r.stdout.decode('latin-1'))

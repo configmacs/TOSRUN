@@ -518,7 +518,7 @@ I64 ExeCmdLine(CCmpCtrl *cc) {
     cc->flags &= ~CCF_HAS_MISC_DATA;
     U8 *code = LexStmt2Bin(cc, &type, CMPF_PRS_SEMICOLON);
     if (code != (U8 *)INVALID_PTR) {
-      if (obj_on && !(cc->flags & CCF_EXE_BLK) && !obj_stmt(cc, code_obj)) continue;       /* tos -o: the program runs it */
+      if (obj_on && !(cc->flags & CCF_EXE_BLK) && !obj_stmt(cc, code_obj)) continue;       /* tos build: the program runs it */
       if (!(cc->flags & CCF_JUST_LOAD)) {
         Obj *co = code_obj;
         if (obj_on) obj_ready(cc, co);

@@ -6,7 +6,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 
 - **The whole system:** TempleOS 5.03 with its demos, games and apps.
 - **HolyC on the command line:** run a file, a line of code, or standard input.
-- **Standalone programs:** `tos -o` makes a static ELF file. "Hello" has about 100 KB.
+- **Standalone programs:** `tos build` makes a static ELF file. "Hello" has about 100 KB.
 - **A fast compiler:** it compiles 1.25 million lines per second, 4.2 times as many as TempleOS's own. Its code is 1.48 times as fast in the mean of [21 programs](#speed-of-the-code).
 - **An exact one:** 71,957 of 72,000 random programs give the same results as with TempleOS's compiler. The other 43 are [accounted for](#random-programs).
 - **TempleOS's compiler, too:** `Cmp()` builds TempleOS's compiler and kernel [as TempleOS does](#files), byte for byte but for the time in the kernel.
@@ -57,20 +57,36 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 ## Usage
 
 ```text
-./tos                   the TempleOS desktop
-./tos FILE.HC           run a HolyC file
-./tos -e '"Hello\n";'   run HolyC code
-./tos -o prog FILE.HC   make an executable
-./tos --help            everything else
+./tos                         the TempleOS desktop
+./tos FILE.HC                 run a HolyC file
+./tos -e '"Hello\n";'         run HolyC code
+./tos build FILE.HC -o prog   make an executable
+./tos help                    the commands; ./tos help COMMAND: its options
 ```
+
+| Command   | What it does                                                          |
+|-----------|-----------------------------------------------------------------------|
+| `run`     | the desktop, HolyC files or code; this is the default                 |
+| `build`   | makes a HolyC program an executable that runs without TOS             |
+| `start`   | starts a TOS in the background and prints its ID                      |
+| `send`    | sends code, files, keys and other steps to one that runs              |
+| `list`    | shows those that run                                                  |
+| `stop`    | ends them                                                             |
+| `install` | installs TempleOS in a folder, or as C: if there is none              |
+| `reset`   | installs C: again and keeps the old one                               |
+| `patches` | lists the [patches](#patches)                                         |
+| `help`    | shows the commands, or the options of one                             |
+
+- **The first word** is a command if it is exactly the name of one. A file with such a name needs a path: `tos ./list`. Otherwise it must be a file that exists. After `tos run`, one that Linux doesn't have is looked for on the mounted drives and in TempleOS: `tos run Demo/Print.HC`.
+- **Options** come before or after the files. `--` ends them, and `--name=value` is the same as `--name value`.
 
 - **Where TempleOS goes.** The first start installs it as drive C:, in `~/.local/share/tos/C`, or in `$XDG_DATA_HOME/tos/C` if that is set to an absolute path. `--root DIR` puts it in DIR instead, and so does the variable `TOS_ROOT`. DIR must exist.
 - **Exit status.** With files or `-e`, TOS ends when the programs do, with status 1 after an exception. Their text goes to standard output, too.
 - **Without a display** (neither `DISPLAY` nor `WAYLAND_DISPLAY` is set) TOS runs without a window, as with `--headless`, and doesn't say so.
-- **In the background.** `--background` prints an ID, `--to ID` sends programs, keys and other steps to that TOS, `--list` shows all of them, and `--close ID` ends one. The log is cut when it is larger than 1 MB.
+- **In the background.** `tos start` prints an ID, and `tos send ID` does something in that TOS: `tos send ID FILE.HC`, `tos send ID --type '{F1}' --screen`. With nothing after the ID it runs HolyC from standard input, line by line. Each TOS that runs has an ID, also one that was started with `tos run`. `tos stop ID` ends it. The log of one in the background is cut when it is larger than 1 MB.
 - **Scripted.** `--type` types keys, `--wait` waits, `--shot FILE` writes a PNG of the screen, and `--screen` prints the text on it.
 - **In Emacs.** `lisp/tos-run.el` shows the TempleOS screen in a buffer.
-- **Programs made with `-o`** keep their files in `~/.local/share/NAME`, their C:, so they can't have the name `tos`.
+- **Programs made with `tos build`** keep their files in `~/.local/share/NAME`, their C:, so they can't have the name `tos`.
 - **TempleOS's own compiler.** `Cmp()` runs it, from its source on the drive. `Cmp("::/Compiler/Compiler");` builds that compiler. `Load()` loads such `.BIN` files, and `::/Misc/DoDistro.HC` makes a CD that starts. See [Files](#files).
 
 ## Drives
@@ -94,7 +110,7 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 
 - `Mount` also takes the address of the disk. It can be in low memory from 0x11000 to 0x97000, where `::/Demo/AcctExample/TOS` puts its debug disk, in a block from `MAlloc`, or in a variable. Anywhere else is an error.
 - Linux folders have files, but no blocks. `Fmt` and `BlkWrite` are errors there, and neither they nor `Unmount` change anything in the folder.
-- A program made with `-o` has a B: of its own, and an A: with `Mount`. C: is where it keeps its files, and D: the folder that it is started in.
+- A program made with `tos build` has a B: of its own, and an A: with `Mount`. C: is where it keeps its files, and D: the folder that it is started in.
 
 ### RAM disks: differences from TempleOS
 
@@ -108,17 +124,18 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 
 `disk/lite` is TempleOS without its demos, games, apps, Bible and AutoComplete's word lists. `disk/full` has these, and other versions of 4 files. The full TempleOS is both: `disk/lite` with `disk/full` over it.
 
-| Command                            | There is no C: yet            | There is a C:                |
-|------------------------------------|-------------------------------|------------------------------|
-| `tos`                              | installs the full one, boots  | boots                        |
-| `tos --full`                       | installs the full one, boots  | error                        |
-| `tos --light`                      | installs the light one, boots | error                        |
-| `tos --factory-reset`              | installs the full one         | replaces it with a full one  |
-| `tos --factory-reset --light`      | installs the light one        | replaces it with a light one |
-| `tos --install DIR` (`--light`)    | installs in DIR, makes no C:  | installs in DIR, C: stays    |
+| Command                      | There is no C: yet            | There is a C:                |
+|------------------------------|-------------------------------|------------------------------|
+| `tos`                        | installs the full one, boots  | boots                        |
+| `tos --light`                | installs the light one, boots | boots what is there          |
+| `tos install`                | installs the full one         | leaves it, and says so       |
+| `tos install --light`        | installs the light one        | leaves it, and says so       |
+| `tos reset`                  | installs the full one         | replaces it with a full one  |
+| `tos reset --light`          | installs the light one        | replaces it with a light one |
+| `tos install DIR` (`--light`)| installs in DIR, makes no C:  | installs in DIR, C: stays    |
 
-- `--factory-reset` keeps the old C: beside the new one, as `C.old-DATE`. Nothing is carried over from it, not even Home. It is also the only way from the light one to the full one.
-- `--install DIR` is for other drives. It writes nothing if there are other files where TempleOS's go. `tos --mount DIR --boot D` boots such a drive, or one of your own, and makes no C:; one that is there is mounted, too.
+- `tos reset` keeps the old C: beside the new one, as `C.old-DATE`. Nothing is carried over from it, not even Home. It is also the only way from the light one to the full one.
+- `tos install DIR` is for other drives. It writes nothing if there are other files where TempleOS's go. `tos --mount DIR --boot D` boots such a drive, or one of your own, and makes no C: unless you add `--light`; one that is there is mounted, too.
 
 ## Patches
 
@@ -143,7 +160,7 @@ TOS corrects some bugs in TempleOS itself. The files in `disk/` stay as TempleOS
 | `root-dir`         | `__DIR__`, and so `Cd(__DIR__);;`, in a file in a drive's root          |
 | `titanium`         | `Apps/Titanium` faults when it draws the last frame of a CIA unit       |
 
-`--list-patches` shows them, with the files they change. `--no-patch` leaves all of them out, `--patch A,B` takes only these, and `--skip-patch A,B` all but these.
+`tos patches` shows them, with the files they change. `--no-patch` leaves all of them out, `--patch A,B` takes only these, and `--skip-patch A,B` all but these.
 
 ## Compatibility
 
@@ -179,7 +196,7 @@ In TOS:
 - An assignment to a calculated value, such as `a*b+=c`, is an error ("Invalid lval"). See [Statements and declarations](#statements-and-declarations).
 - Several TOS that run at the same time share C:. At its start each reads all text files there, and TempleOS's `ACInit` doesn't check that a file it has listed still exists. If another TOS deletes it in that moment, the start stops with a page fault in `ACSingleFileAdd`. With G in the debugger it goes on.
 
-In programs made with `-o`:
+In programs made with `tos build`:
 
 - There is no assembler and no unassembler. `asm` in code that is compiled while the program runs is an error, and `U()` and `Uf()` don't work, so `::/Demo/Lectures/NegDisp.HC` stops there. `asm` in the program's own source is fine.
 - `::/Demo/Games/TreeCheckers.HC` can't be made into a program. It asks for the board's size while it is compiled.
@@ -192,7 +209,7 @@ The tests need Python 3.
 | Command                             | What it tests                                                 |
 |-------------------------------------|---------------------------------------------------------------|
 | `python3 tests/run.py -j 6`         | the HolyC tests: 132                                          |
-| `python3 tests/cli.py -j 6`         | command line, drives, instances: 56                           |
+| `python3 tests/cli.py -j 6`         | command line, drives, instances: 58                           |
 | `python3 tests/ossuite.py -j 8`     | TempleOS's own test suite: 155 steps                          |
 | `python3 tests/demos.py -j 8 -s 3`  | every demo, game and app: 163 programs                        |
 | `python3 tests/nomem.py -j 8`       | each memory allocation fails once: 42 operations              |
@@ -219,8 +236,8 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 |----------------------------|------------------------------------------------------------------|
 | `source/hc`                | the HolyC compiler                                               |
 | `source/kernel`            | TempleOS's kernel in C                                           |
-| `source/host`              | the Linux side: options, installing, window, sound, `tos -o`     |
-| `source/rt`                | the runtime in programs of `tos -o`, with a small libc           |
+| `source/host`              | the Linux side: options, installing, window, sound, `tos build`  |
+| `source/rt`                | the runtime in programs of `tos build`, with a small libc        |
 | `source/gen`               | made by `tools/hh2c.py` and `tools/font2c.py`; don't edit it     |
 | `disk/lite`, `disk/full`   | TempleOS's files, byte for byte; don't edit them                 |
 | `patches`                  | corrections of TempleOS's HolyC files, made with `tools/mkpatch.py` |
@@ -228,9 +245,9 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 | `lisp`                     | the TempleOS screen in Emacs                                     |
 | `tests`, `tools`           | tests, and scripts for development                               |
 
-- **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tos -o`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles).
+- **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tos build`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles).
 - **Kernel:** `mem.c` (heaps, and the memory of RAM disks), `sched.c` (tasks, stacks), `irq.c` (interrupts, by signals), `except.c`, `crash.c` (faults), `kdbg.c` (debugger), `mend.c` and `left.c` (damaged tasks, and what ended ones leave), `file.c` (drives and files; most drives are Linux folders), `redsea.c` (RAM disks, drives in a file, and CDs), `compress.c`, `print.c`, `uasm.c`, `vgamem.c`, `arch.S`.
-- **Host:** `opts.c`, `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tos -o`), `remote.c` (`--background`, `--to`).
+- **Host:** `opts.c` (the command line: each option with the commands that take it) and `help.c` (its texts), `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tos build`), `remote.c` (`tos start`, `send`, `list` and `stop`).
 - **Runtime:** most of `kernel/` and `hc/` is compiled a second time for it, with `-DTOS_RT`.
 
 Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows, documents and graphics are TempleOS's own HolyC code, compiled at each start by TOS's compiler, so a compiler bug shows in the system itself.
@@ -239,7 +256,7 @@ Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows
 
 - `tools/zfile.py FILE.Z` prints one of TempleOS's compressed sources (the character 0x1F is a blank in them).
 - If `./build.sh` doesn't end with "built ./tos", `./tos` is still the old one. A new header must be added to `HDRS` in `build.sh`.
-- To run a program by hand without touching your C:, use `./tos --headless --quit 10 --root DIR FILE.HC`, with DIR an empty folder. Without `--root`, `-o` and `-e` start C:, too.
+- To run a program by hand without touching your C:, use `./tos --headless --quit 10 --root DIR FILE.HC`, with DIR an empty folder. Without `--root`, `tos build` and `tos -e` start C:, too.
 - If TOS hangs, `kill -QUIT PID` prints where each CPU and task is.
 - Check a suspicion before you correct it: many differences from TempleOS are its own faults. `tests/qemu.py` asks TempleOS itself, and `tests/fuzz/fuzz.py -f FILE.HC [FUNCTION]` shows what its compiler does.
 - Each correction gets a test in `tests/` that fails without it.
@@ -258,7 +275,7 @@ Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows
 - Long C loops call `IRQ_POLL()` where an exception does no harm. C functions that call themselves start with `STK_MORE` (`kernel.h`), in the compiler with `DEEP`.
 - Reports and exceptions walk the RBP frames, so every function keeps one.
 - HolyC functions keep RBP, RSI, RDI and R10 to R15; the caller pushes the arguments, the callee takes them off. C is called through a thunk. `SysTry()` and `SysUntry()` keep R9, too: code from TempleOS's compiler counts on that.
-- `tos -o` takes in a C function when something refers to it. A weak reference is not enough: use `RT_NEED(name)`.
+- `tos build` takes in a C function when something refers to it. A weak reference is not enough: use `RT_NEED(name)`.
 - `x/2^n` rounds down in HolyC (a shift) and `x%2^n` is an AND; C truncates. `I64_MAX` in `source/gen/tos.h` is unsigned: cast it.
 - `Free()` leaves what is in a block as it is. TempleOS's compiler reads some of what it has freed, and works because nobody has changed that yet.
 
@@ -279,7 +296,7 @@ Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows
 
 1. Run `./build.sh`.
 2. Copy the files that are in git, and add `tos`.
-3. Run `strip -g --keep-file-symbols` on that copy of `tos`. Its debug information has the path of the build folder in it, but `-o` needs the names of the source files.
+3. Run `strip -g --keep-file-symbols` on that copy of `tos`. Its debug information has the path of the build folder in it, but `tos build` needs the names of the source files.
 4. Pack it, unpack it somewhere else, and run `tests/run.py` and `tests/cli.py` there.
 
 ## The HolyC compilers of TOS and TempleOS
@@ -335,7 +352,7 @@ The test machine has an Intel Core i5-12450H and Linux 6.12. Time was measured o
 |------------------------|-----------------------------------------|------------------------------------------------|
 | Runs                   | in ring 0, in the system                | in user mode, in a Linux process               |
 | Compiles               | just in time, and modules ahead of time | just in time; modules with TempleOS's compiler |
-| Output file            | `.BIN`, for TempleOS's `Load()`         | static ELF (`tos -o`); `.BIN`                  |
+| Output file            | `.BIN`, for TempleOS's `Load()`         | static ELF (`tos build`); `.BIN`               |
 | Expression parser      | state machine with two stacks           | recursive, climbs precedences                  |
 | Intermediate form      | list of `CIntermediateCode`, postfix    | trees of `Node`, in a list of `Step`           |
 | ... kinds of it        | 185                                     | 31 and 12                                      |
@@ -386,11 +403,11 @@ The same work, side by side:
 | Unassembler      | `UAsm`                                    |        682 | `kernel/uasm.c` (598 lines, not counted here)                |            |
 | Driver, messages | `CMain`, `CMisc`, `CInit`, `CExcept`, ... |      2,126 | `exe.c`                                                      |      1,241 |
 | For `Cmp()`      |                                           |            | `module.c`                                                   |        607 |
-| For `tos -o`     |                                           |            | `obj.c`                                                      |        552 |
+| For `tos build`  |                                           |            | `obj.c`                                                      |        552 |
 | Changes to Adam  |                                           |            | `adam_patch.c`                                               |        460 |
 | **Total**        |                                           | **18,634** |                                                              | **13,767** |
 
-Headers are counted with the files they belong to. The front ends have the same size, since one is modelled on the other. The difference is in the middle and the back: 9,197 lines against 3,926. The linker for `tos -o` is another 1,897 lines in `source/host`.
+Headers are counted with the files they belong to. The front ends have the same size, since one is modelled on the other. The difference is in the middle and the back: 9,197 lines against 3,926. The linker for `tos build` is another 1,897 lines in `source/host`.
 
 ### Front end
 
@@ -652,7 +669,7 @@ Both work the same way: read a statement, compile it, call it, free it. Function
 
 #### Files
 
-|                  | TempleOS: `Cmp()`                            | TOS: `tos -o`                                                      |
+|                  | TempleOS: `Cmp()`                            | TOS: `tos build`                                                   |
 |------------------|----------------------------------------------|--------------------------------------------------------------------|
 | Result           | a module, `.BIN`                             | a static ELF file                                                  |
 | Needs            | a running TempleOS                           | a Linux kernel                                                     |
@@ -663,7 +680,7 @@ Both work the same way: read a statement, compile it, call it, free it. Function
 | Top-level code   | runs when the module is loaded               | runs when the program starts                                       |
 | Limits           | 128 KB for the table of patches, not checked | no assembler or unassembler at run time                            |
 
-A program that prints "Hello" has 106,988 bytes with `tos -o`.
+A program that prints "Hello" has 106,988 bytes with `tos build`.
 
 `Cmp()` is there in TOS, too: it is TempleOS's compiler itself. TOS's compiler reads its source, as it is on the drive, the first time a task calls `Cmp()`. It then builds itself in 0.1 seconds, as a module that `Load()` loads. `tests/aot.py` compares what comes out with what TempleOS makes of the same source:
 

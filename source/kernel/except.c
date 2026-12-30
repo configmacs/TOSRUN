@@ -57,7 +57,7 @@ static void except_log(I64 ch) {
 
 static __thread CTask *reporting;            /* it prints an exception's report */
 
-/* Is a in TOS's own code?  (In a program of tos -o the linker puts the C
+/* Is a in TOS's own code?  (In a program of tos build the linker puts the C
  * code before the HolyC code.) */
 static Bool is_c_code(U64 a) {
 #ifdef TOS_RT

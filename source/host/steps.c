@@ -1,6 +1,6 @@
 /* steps.c --- the steps of the command line (--type, --wait, --shot ...):
  * done one after the other, once the program starts, or without one, once
- * the desktop is up.  A client's steps (tos --to ID) come from remote.c,
+ * the desktop is up.  A client's steps (tos send ID) come from remote.c,
  * and go through step_do() as well. */
 #include "../tos.h"
 #include "host.h"

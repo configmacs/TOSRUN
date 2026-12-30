@@ -1,4 +1,4 @@
-/* linkdata.c --- tos -o: what a program's text speaks of.
+/* linkdata.c --- tos build: what a program's text speaks of.
  *
  * TempleOS programs do not only run code, they read text as well: DolDoc's
  * commands, menus, the registry and PopUp() go through the lexer, some
@@ -577,7 +577,7 @@ static void file_add(const char *full, I64 datetime, Bool own, Sec *from) {
   const char *rel = in_dir(full);
   if (rel) {
     char *name;
-    if (asprintf(&name, "D:%s", rel) < 0) host_die("-o: no memory");
+    if (asprintf(&name, "D:%s", rel) < 0) host_die("build: no memory");
     file_entry(name, b, size, datetime, from);
     free(name);
   }
@@ -690,7 +690,7 @@ void data_start(void) {
   strcpy((char *)room(t_dir, (I64)strlen(dir) + 1), dir);
   if (*dir) {                      /* so that the folders above it are there */
     char *name;
-    if (asprintf(&name, "%s/", link_dir) < 0) host_die("-o: no memory");
+    if (asprintf(&name, "%s/", link_dir) < 0) host_die("build: no memory");
     file_entry(name, NULL, 0, 0, NULL);
     free(name);
   }

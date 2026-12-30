@@ -14,7 +14,7 @@
  * Files keep their TempleOS bytes: "Foo.HC.Z" holds TempleOS compression
  * (it is expanded when read, unless it turns out to be plain text).
  *
- * A program that tos -o made has the same drives.  D: is the folder that it
+ * A program that tos build made has the same drives.  D: is the folder that it
  * is started in.  C:, and with it ~, is a folder that the program has for
  * itself among the user's data, and which it makes when it first writes
  * something there.  On both, files that are in the program itself show
@@ -1306,7 +1306,7 @@ static void b_init(I64 blks) {
 /* A program that has this has drives. */
 __attribute__((used)) void rt_drives(void) {}
 
-I64 rt_b_blks;                     /* tos -o --b-size SIZE */
+I64 rt_b_blks;                     /* tos build --b-size SIZE */
 RT_INIT(30, rt_drives) {
   extern const char rt_name[];
   const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");

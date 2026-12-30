@@ -18,8 +18,8 @@ lists the operations, and -c shows at the end which C functions that
 allocate memory failed nowhere.
 
 The operations Start and Made are others: TOS starts and runs a line, and
-TOS makes a program (-o), with one allocation of the whole process failing,
-which one is in TOS_FAIL_AT.  It must end by itself: with a message and an
+tos build makes a program, with one allocation of the whole process failing;
+TOS_FAIL_AT says which one.  It must end by itself: with a message and an
 exit status, or having done all it was told to.
 """
 import os
@@ -171,10 +171,11 @@ def whole(kind, drives, top, runs, parts):
         with open(os.path.join(d, 'P.HC'), 'w') as f:
             f.write(MADE)
         prog = os.path.join(d, 'p')
-        what = ['-e', '"it runs\\n";'] if kind == 'Start' else ['--mount', d, '-o', prog, os.path.join(d, 'P.HC')]
+        cmd = ([TOS, 'run', '--headless', '-e', '"it runs\\n";'] if kind == 'Start' else
+               [TOS, 'build', '--mount', d, '-o', prog, os.path.join(d, 'P.HC')])
         env = dict(os.environ, TOS_FAIL_AT=str(n), XDG_RUNTIME_DIR=d)
         try:
-            p = subprocess.run([TOS, '--headless', '--cpus', '2'] + drives.args() + what, env=env, cwd=d, timeout=10,
+            p = subprocess.run(cmd + ['--cpus', '2'] + drives.args(), env=env, cwd=d, timeout=10,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             out, err = p.stdout.decode('latin-1'), p.stderr.decode('latin-1')
             failed = 'nomem: number' in err

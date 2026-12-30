@@ -1,4 +1,4 @@
-/* rtblob.S --- the archive of C code for programs that tos -o makes. */
+/* rtblob.S --- the archive of C code for programs that tos build makes. */
     .section .rodata
     .globl rt_archive, rt_archive_end
     .balign 16

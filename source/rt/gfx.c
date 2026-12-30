@@ -46,7 +46,7 @@ __attribute__((used)) void rt_gfx(void) {
   RT_NEED(kbd_irq_ret);
 }
 
-HostView rt_view;                  /* tos -o with --view */
+HostView rt_view;                  /* tos build with --view */
 
 RT_INIT(15, rt_gfx) {
   if (rt_view.w) view_set(rt_view.x, rt_view.y, rt_view.w, rt_view.h);

@@ -1,4 +1,4 @@
-/* link.c --- tos -o: a program as one executable that runs without TOS.
+/* link.c --- tos build: a program as one executable that runs without TOS.
  *
  * It gets the parts it needs, each as small as it comes: functions,
  * variables and strings.  There are two kinds.  HolyC, the program's own
@@ -133,7 +133,7 @@ static void object_load(const U8 *b) {
     if (y->st_shndx == SHN_COMMON && !own[i]->sec) {
       own[i]->sec = sec_new(name, file, SEG_BSS, y->st_size, y->st_value, NULL);
     } else if (y->st_shndx != SHN_UNDEF && y->st_shndx < n) {
-      if (own[i]->sec) host_die("-o: %s is defined twice, in %s and %s", name, own[i]->sec->file, file);
+      if (own[i]->sec) host_die("build: %s is defined twice, in %s and %s", name, own[i]->sec->file, file);
       own[i]->sec = sec[y->st_shndx];
       own[i]->val = (I64)y->st_value;
       own[i]->size = (I64)y->st_size;
@@ -200,7 +200,7 @@ static int own_cmp(const void *a, const void *b) {
 static void own_load(void) {
   I64 size;
   const U8 *b = host_file_get("/proc/self/exe", &size);
-  if (!b) host_die("-o: can't read the tos binary: %s", strerror(errno));
+  if (!b) host_die("build: can't read the tos binary: %s", strerror(errno));
   const Elf64_Ehdr *eh = (const Elf64_Ehdr *)b;
   const Elf64_Shdr *sh = (const Elf64_Shdr *)(b + eh->e_shoff);
   for (I64 i = 0; i < eh->e_shnum; i++) {
@@ -208,7 +208,7 @@ static void own_load(void) {
     const Elf64_Sym *y = (const Elf64_Sym *)(b + sh[i].sh_offset);
     I64 n = sh[i].sh_size / sizeof *y;
     char *str = (char *)b + sh[sh[i].sh_link].sh_offset, *file = NULL;
-    if (!(owns = calloc(n, sizeof *owns))) host_die("-o: no memory");
+    if (!(owns = calloc(n, sizeof *owns))) host_die("build: no memory");
     for (I64 k = 1; k < n; k++) {
       I64 type = ELF64_ST_TYPE(y[k].st_info);
       if (type == STT_FILE) file = str + y[k].st_name;
@@ -218,9 +218,9 @@ static void own_load(void) {
                             ELF64_ST_BIND(y[k].st_info) == STB_LOCAL ? file : NULL, ELF64_ST_BIND(y[k].st_info) == STB_LOCAL};
     }
   }
-  if (!nowns) host_die("-o: the tos binary has no symbol table (it was stripped)");
+  if (!nowns) host_die("build: the tos binary has no symbol table (it was stripped)");
   for (I64 i = 0; i < nowns; i++)        /* two files can have a static function of the same name */
-    if (owns[i].local && !owns[i].file) host_die("-o: the tos binary has no file names in its symbol table (strip -g needs --keep-file-symbols)");
+    if (owns[i].local && !owns[i].file) host_die("build: the tos binary has no file names in its symbol table (strip -g needs --keep-file-symbols)");
   qsort(owns, nowns, sizeof *owns, own_cmp);
 }
 
@@ -259,7 +259,7 @@ static int unresolved;
 
 /* A function of TOS that programs can't have: calling it says so. */
 static Sec *missing(const char *name) {
-  if (tos_verbose) host_log("tos: -o: no %s for programs", name);
+  if (tos_verbose) host_log("tos: build: no %s for programs", name);
   unresolved++;
   static const U8 stub[] = {0xBF, 0, 0, 0, 0, 0xE9, 0, 0, 0, 0};     /* mov edi,name; jmp rt_missing */
   Sec *s = sec_new(name, "", SEG_TEXT, sizeof stub, 1, stub);
@@ -426,7 +426,7 @@ static void obj_rels(Sec *s) {
                              R_X86_64_PC32};
   static const char *const names[] = {[RF_TASK] = "cur_task", [RF_CPU] = "cur_cpu", [RF_IRQ] = "irq_missed",
                                       [RF_IRQ_RET] = "tos_irq_ret"};
-  if (o->bad) host_die("-o: %s: an asm block with a 16-bit address", s->file);
+  if (o->bad) host_die("build: %s: an asm block with a 16-bit address", s->file);
   if (o->kind == OB_FUN_SLOT || o->kind == OB_VAR_SLOT) {
     CHashFun *f = o->sym;
     I64 to = o->kind == OB_FUN_SLOT ? (I64)f->exe_addr : (I64)((CHashGlblVar *)o->sym)->data_addr;
@@ -451,7 +451,7 @@ static void obj_rels(Sec *s) {
       if (y)
         rel_new(s, r->pos, types[r->kind], y->sec, NULL, y->val + off + r->add + bias);
       else {
-        host_log("tos: -o: %s (%s) refers to %#lx+%ld, which is nothing a program can have", s->name, s->file, (long)r->base,
+        host_log("tos: build: %s (%s) refers to %#lx+%ld, which is nothing a program can have", s->name, s->file, (long)r->base,
                  (long)r->add);
         unresolved++;
       }
@@ -517,7 +517,7 @@ Sec *sym_sec(const char *name) {
 }
 
 void need_sym(const char *name) {
-  if (!sym_sec(name)) host_die("-o: the archive has no %s", name);
+  if (!sym_sec(name)) host_die("build: the archive has no %s", name);
   need(sym_sec(name), NULL);
   need_all();
 }
@@ -696,7 +696,7 @@ static void choose(void) {
   t_name = def_table("rt_name", SEG_RODATA);
   for (I64 i = 0; i < obj_inits_num; i++) {
     const ObjInit *in = obj_inits[i];         /* what messages call it */
-    if (!in->code->name && asprintf(&in->code->name, "%s,%ld", in->file, (long)in->line) < 0) host_die("-o: no memory");
+    if (!in->code->name && asprintf(&in->code->name, "%s,%ld", in->file, (long)in->line) < 0) host_die("build: no memory");
   }
   data_start();
   need_sym("_start");
@@ -786,7 +786,7 @@ static int va_cmp(const void *a, const void *b) {
 static void copy_var(const char *name, const void *from, I64 size) {
   Sec *s = sym_sec(name);
   if (!s || !s->live) return;
-  if (s->size != size) host_die("-o: %s has another size in programs", name);
+  if (s->size != size) host_die("build: %s has another size in programs", name);
   s->bytes = from;
   if (s->seg == SEG_BSS) s->seg = SEG_DATA;
 }
@@ -878,9 +878,9 @@ static void fill_in(const Sec *s, U8 *at, I64 tls_size) {
       case R_X86_64_PC32: case R_X86_64_PLT32: v -= pc; break;
       case R_X86_64_TPOFF32: v -= tls_size; break;
       case R_X86_64_32: case R_X86_64_32S: break;
-      default: host_die("-o: %s: a relocation of type %d", s->name, r->type);
+      default: host_die("build: %s: a relocation of type %d", s->name, r->type);
     }
-    if (r->type == R_X86_64_32 ? v != (U32)v : v != (I32)v) host_die("-o: %s: an address out of reach (%#lx)", s->name, (long)v);
+    if (r->type == R_X86_64_32 ? v != (U32)v : v != (I32)v) host_die("build: %s: an address out of reach (%#lx)", s->name, (long)v);
     memcpy(at + r->pos, &v, 4);
   }
 }
@@ -932,7 +932,7 @@ static void write_program(const char *file) {
   if (!load[nload].to) load[nload].to = va;
   load[nload].end = va;
   nload++;
-  if (va >= RT_VARS_END) host_die("-o: the program's variables take more than %ld MB", (long)((RT_VARS_END - BASE) >> 20));
+  if (va >= RT_VARS_END) host_die("build: the program's variables take more than %ld MB", (long)((RT_VARS_END - BASE) >> 20));
   I64 tls_block = round_up(tls_size, tls_align);
   set_abs("rt_code", bounds[SEG_TEXT][0]);
   set_abs("rt_hc", bounds[SEG_HC][0]);
@@ -983,7 +983,7 @@ static void write_program(const char *file) {
   ph[nload] = (Elf64_Phdr){.p_type = PT_GNU_STACK, .p_flags = PF_R | PF_W, .p_align = 16};
 
   char *tmp;                       /* a program that runs under that name is not touched */
-  if (asprintf(&tmp, "%s.%d", file, (int)getpid()) < 0) host_die("-o: no memory");
+  if (asprintf(&tmp, "%s.%d", file, (int)getpid()) < 0) host_die("build: no memory");
   FILE *f = fopen(tmp, "wb");
   if (!f || fwrite(img, 1, size, f) != (size_t)size || fclose(f) || chmod(tmp, 0777 & ~umask(0)) || rename(tmp, file)) {
     int e = errno;

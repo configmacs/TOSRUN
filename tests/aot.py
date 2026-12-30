@@ -214,7 +214,7 @@ def part(name, right):
     c, patch = os.path.join(top, 'C'), [] if name == 'patched' else ['--no-patch']
     try:
         root = ['--root', top]
-        subprocess.run([TOS, '--install', c, '--light'] + root + patch, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        subprocess.run([TOS, 'install', c, '--light'] + patch, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         open(top + '/Prog.HC', 'w').write(TOS_START + prog)
         if name == 'distro':                # the CD does what tests/qemu.py asks for
             open(c + '/Home/Once.HC', 'w').write(qemu.ONCE)

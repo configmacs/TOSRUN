@@ -28,7 +28,7 @@ class Drives:
         jobs = []
         for name, more in (('patched', []), ('plain', ['--no-patch'])):
             os.mkdir(os.path.join(self.top, name))
-            jobs.append(subprocess.Popen([TOS] + self.args(more) + ['--factory-reset'] + more))
+            jobs.append(subprocess.Popen([TOS, 'install'] + self.args(more) + more))
         if any([j.wait() for j in jobs]):
             self.__exit__()
             raise SystemExit('tests: could not install TempleOS in ' + self.top)

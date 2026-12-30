@@ -1,4 +1,4 @@
-/* obj.c --- the notes about compiled code that tos -o links from.
+/* obj.c --- the notes about compiled code that tos build links from.
  * See obj.h. */
 #include "hc.h"
 
@@ -335,7 +335,7 @@ static Bool is_plain(const Obj *code) {
 static const char *name_of(const Obj *o) { return o->name ? o->name : "?"; }
 
 static void cannot_ask(CCmpCtrl *cc, const char *name) {
-  LexExcept(cc, MStrPrint((U8 *)"tos -o can't ask the user for '%s', which it needs here, at ", name));
+  LexExcept(cc, MStrPrint((U8 *)"tos build can't ask the user for '%s', which it needs here, at ", name));
 }
 
 /* A variable gets the value now that it would get when the program starts,
@@ -375,7 +375,7 @@ void obj_ready(CCmpCtrl *cc, Obj *code) {
         hc_call_code(in->code->addr);
       } else if (!l.v[k]->bytes && !l.v[k]->told) {
         l.v[k]->told = TRUE;
-        host_log("tos: -o: %s,%ld: '%s' is needed here, but %s,%ld only sets it when the program runs",
+        host_log("tos: build: %s,%ld: '%s' is needed here, but %s,%ld only sets it when the program runs",
                  (char *)cc->lex_include_stk->full_name, (long)cc->lex_include_stk->line_num, name_of(l.v[k]), in->file, (long)in->line);
       }
       break;
@@ -402,7 +402,7 @@ void obj_exe_done(Obj *code) {
       if (plain || !obj_is_address(v)) memcpy(o->bytes + k, &v, n);
       else if (!o->told) {
         o->told = TRUE;
-        host_log("tos: -o: '%s' gets an address in #exe{}, which the program can't keep", name_of(o));
+        host_log("tos: build: '%s' gets an address in #exe{}, which the program can't keep", name_of(o));
       }
     }
   }

@@ -7,7 +7,7 @@
  * that, ALSA.  The libraries are loaded when TOS starts, so it runs
  * (silently) without them.  --wav FILE records the speaker instead.
  *
- * A program that tos -o makes loads no libraries.  It starts one of the
+ * A program that tos build makes loads no libraries.  It starts one of the
  * players that a desktop has, when it first needs one, and pipes the
  * sound there. */
 #ifdef TOS_RT

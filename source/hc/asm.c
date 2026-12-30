@@ -119,7 +119,7 @@ static void PrintWarnC(const U8 *fmt, I64 a, I64 b, I64 c) {
 
 /* ------------------------------------------------------------ expressions */
 
-/* IsLexExpression2Bin: compile one operand expression.  For tos -o the
+/* IsLexExpression2Bin: compile one operand expression.  For tos build the
  * address of the symbol in it goes along with its abs_cnts, in externs,
  * which nobody looks at any more: LABEL-16 is no address in LABEL's
  * block. */
@@ -384,7 +384,7 @@ static void AsmUnresolvedAdd(CCmpCtrl *cc, U8 *machine_code, I64 type, I64 rip, 
   }
 }
 
-/* The symbol whose address it is, for tos -o. */
+/* The symbol whose address it is, for tos build. */
 #define AAT_SYM(a) (*(U32 *)&(a)->pad[3])
 
 static void aot_abs_add(CAOTCtrl *aotc, I64 type, U32 sym) {
@@ -397,7 +397,7 @@ static void aot_abs_add(CAOTCtrl *aotc, I64 type, U32 sym) {
 }
 
 /* A CAOTAbsAddr.type: the address of something else, final already; noted
- * for tos -o. */
+ * for tos build. */
 #define AAT_NOTE 0x80
 
 static Bool AsmStoreNum(CCmpCtrl *cc, CAsmNum2 *num2, I64 cnt, Bool U8_avail) {
@@ -539,7 +539,7 @@ static Bool rex_needed(CAOTCtrl *aotc, CAsmIns *c, CInst *tmpins, CAsmArg *tmpa1
  * a register that the instruction doesn't use.  All registers and flags are
  * then as in TempleOS. */
 
-#define AAT_FS 0x40                /* CAOTAbsAddr.type: tls_off_task, for tos -o */
+#define AAT_FS 0x40                /* CAOTAbsAddr.type: tls_off_task, for tos build */
 #define AAT_GS 0x41                /* tls_off_cpu */
 
 static void asm_bytes(CCmpCtrl *cc, I64 n, const U8 *b) {

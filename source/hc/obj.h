@@ -1,4 +1,4 @@
-/* obj.h --- what the compiler makes, kept so that tos -o can link it.
+/* obj.h --- what the compiler makes, kept so that tos build can link it.
  *
  * With obj_on, everything the compiler puts in memory is noted as an
  * object: functions, statements, strings, variables, asm blocks and the

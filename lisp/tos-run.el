@@ -31,7 +31,7 @@
 ;; an Emacs buffer, and sends the keyboard and the mouse back to it.
 ;;
 ;;   M-x tos-run            start TempleOS in a buffer
-;;   M-x tos-run-attach     show one that runs already (tos --list)
+;;   M-x tos-run-attach     show one that runs already (tos list)
 ;;
 ;; Who gets the keys?  There are three states; the mode line shows the
 ;; one that a screen is in, and a click there changes it.
@@ -988,13 +988,13 @@ TOS is `tos-run-program'."
   (mapcar (lambda (line)
             (let ((words (split-string line)))
               (list (car words) (string-join (nthcdr 4 words) " "))))
-          (cdr (process-lines (tos-run--program) "--list"))))
+          (cdr (process-lines (tos-run--program) "list"))))
 
 ;;;###autoload
 (defun tos-run-attach (id)
   "Show the screen of the running TOS instance ID in a buffer.
 It goes on without the buffer.  TOS makes the IDs, or its --id option;
-\"tos --background\" starts an instance without a screen."
+\"tos start\" starts an instance without a screen."
   (interactive
    (let* ((instances (or (tos-run--instances)
                          (user-error "No TOS runs; M-x tos-run starts one")))
@@ -1004,7 +1004,7 @@ It goes on without the buffer.  TOS makes the IDs, or its --id option;
      (list (if (cdr instances)
                (completing-read "TOS instance: " instances nil t)
              (caar instances)))))
-  (tos-run--open (list (tos-run--program) "--to" id)
+  (tos-run--open (list (tos-run--program) "send" id)
                  (format "*tos-run %s*" id) t))
 
 (provide 'tos-run)

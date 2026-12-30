@@ -1619,7 +1619,7 @@ Node *prs_call(Prs *p, CHashFun *f, Node *fp) {
       if (m->flags & (MLF_STR_DFT_AVAILABLE | MLF_LASTCLASS)) {
         if (obj_on) obj_str(dv);
         a = addr_node(p, dv, ht_ptr_u8);
-      } else if (var && !var->sym) { /* tos -o: =char_bmp_alpha, an array */
+      } else if (var && !var->sym) { /* tos build: =char_bmp_alpha, an array */
         a = addr_node(p, dv, m->member_class);
         a->base = var->refs->base;
       } else if (var) {              /* =gr.dc is what gr.dc is then */

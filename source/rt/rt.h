@@ -1,4 +1,4 @@
-/* rt.h --- TOS's kernel in the programs that tos -o makes.
+/* rt.h --- TOS's kernel in the programs that tos build makes.
  *
  * Such a program has no TOS around it, so it brings the parts of the
  * kernel that it uses: the C code of source/kernel and source/hc, compiled

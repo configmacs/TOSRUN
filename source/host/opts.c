@@ -1,9 +1,9 @@
-/* opts.c --- the command line.
+/* opts.c --- the command line: tos [COMMAND] [options] [arguments].
  *
- * One table describes the options, for the parser and for --help.  An
- * option's value is the next argument, or follows a '=': --mount DIR,
+ * table says which commands take an option; help.c has what tos help prints.
+ * An option's value is the next argument, or follows a '=': --mount DIR,
  * --mount=DIR.  Programs run in the order they are given, and so do the
- * steps (--type, --wait, --shot ...).  With --to ID, all that is for a TOS
+ * steps (--type, --wait, --shot ...).  With tos send, all that is for a TOS
  * that runs already. */
 #include "../tos.h"
 #include "host.h"
@@ -14,90 +14,102 @@
 
 Opts opts = {.boot = 'C', .b_blks = B_BLKS};
 
+static const char *const cmd_names[CMD_NUM] = {
+    [CMD_RUN] = "run",         [CMD_BUILD] = "build", [CMD_START] = "start",     [CMD_SEND] = "send", [CMD_LIST] = "list", [CMD_STOP] = "stop",
+    [CMD_INSTALL] = "install", [CMD_RESET] = "reset", [CMD_PATCHES] = "patches", [CMD_HELP] = "help"};
+
 enum {
-  O_CODE, O_OUTPUT, O_EMBED, O_NO_EMBED, O_MOUNT, O_BOOT, O_B_SIZE, O_INSTALL, O_RESET, O_LIGHT, O_FULL, O_ROOT, O_NO_PATCH, O_PATCH,
-  O_SKIP_PATCH, O_LIST_PATCHES, O_VIEW, O_WINDOW, O_SCALE, O_HEADLESS, O_EMACS, O_TYPE, O_WAIT, O_SHOT, O_SCREEN, O_READ, O_SHOW, O_HIDE,
-  O_BACKGROUND, O_ID, O_LIST, O_TO, O_CLOSE, O_QUIT, O_WAV, O_CPUS, O_TEE, O_DUMP, O_VERBOSE, O_HELP
+  O_CODE, O_OUTPUT, O_EMBED, O_NO_EMBED, O_MOUNT, O_BOOT, O_B_SIZE, O_ROOT, O_LIGHT, O_NO_PATCH, O_PATCH, O_SKIP_PATCH, O_VIEW, O_WINDOW,
+  O_SCALE, O_HEADLESS, O_EMACS, O_WAV, O_TYPE, O_WAIT, O_SHOT, O_SCREEN, O_READ, O_SHOW, O_HIDE, O_ID, O_CPUS, O_QUIT, O_TEE, O_DUMP,
+  O_VERBOSE, O_HELP, O_VERSION
 };
-#define TO 1                       /* goes with --to */
+
+#define RUN (1 << CMD_RUN)
+#define BUILD (1 << CMD_BUILD)
+#define START (1 << CMD_START)
+#define SEND (1 << CMD_SEND)
+#define SETUP (1 << CMD_INSTALL | 1 << CMD_RESET)
+#define ALL ((1 << CMD_NUM) - 1)
+#define ONCE (1 << CMD_NUM)        /* not done again after Reboot() */
 
 static const struct Opt {
-  int id;                          /* -1: a heading */
+  int id;
   char ch;                         /* its one-letter form, or 0 */
-  const char *name, *val, *help;
-  int flags;
+  const char *name, *val;          /* val: what its value is called, or NULL if it has none */
+  int cmds;                        /* the commands that take it */
 } table[] = {
-    {-1, 0, "Programs", NULL, NULL},
-    {O_CODE, 'e', "exec", "CODE", "run HolyC code", TO},
-    {O_OUTPUT, 'o', "output", "FILE", "don't run the program: make it an executable, FILE, that\nruns without TOS"},
-    {O_EMBED, 0, "embed", "FILE", "with -o: put a file, or a folder, in the program, besides\nthose that it names"},
-    {O_NO_EMBED, 0, "no-embed", NULL, "with -o: no files in the program but those of --embed"},
-    {-1, 0, "Drives: C: is TempleOS, D: to L: are your folders, and A: and B: are in memory", NULL, NULL},
-    {O_MOUNT, 'm', "mount", "DIR", "mount a folder as the next free drive from D:, or\nwith a letter: --mount E:DIR", TO},
-    {O_BOOT, 'b', "boot", "L", "boot from drive L, not C"},
-    {O_B_SIZE, 0, "b-size", "SIZE", "the size of B:, such as 512M or 2G (default: 64M).  It is\nempty at each start; Mount makes an A:"},
-    {O_INSTALL, 0, "install", "DIR", "install TempleOS in the folder DIR, not as C:"},
-    {O_RESET, 0, "factory-reset", NULL, "install TempleOS as C: again, and keep the old C: beside\nthe new one"},
-    {O_LIGHT, 0, "light", NULL, "install the light TempleOS, without demos, games and apps:\nwith --install, --factory-reset, or if there is no C: yet"},
-    {O_FULL, 0, "full", NULL, "the same for the full TempleOS, which is the default"},
-    {O_ROOT, 0, "root", "DIR", "the folder with C: (default: ~/.local/share/tos)"},
-    {-1, 0, "Patches: fixes for bugs in TempleOS", NULL, NULL},
-    {O_NO_PATCH, 0, "no-patch", NULL, "none of them"},
-    {O_PATCH, 0, "patch", "A,B", "only these"},
-    {O_SKIP_PATCH, 0, "skip-patch", "A,B", "all but these"},
-    {O_LIST_PATCHES, 0, "list-patches", NULL, "what there is"},
-    {-1, 0, "Screen and sound", NULL, NULL},
-    {O_VIEW, 0, "view", "X,Y,W,H", "show these pixels: the screen goes on past 640x480, to\nnegative X and Y too.  Or \"fit\": as much as the window has\nroom for", TO},
-    {O_WINDOW, 0, "window", "X,Y,W,H", "the window's place and size on your desktop", TO},
-    {O_SCALE, 0, "scale", "N", "or its size: N times the view"},
-    {O_HEADLESS, 0, "headless", NULL, "no window"},
-    {O_EMACS, 0, "emacs-socket", "PATH", "show the screen in Emacs (see lisp/tos-run.el)", TO},
-    {O_WAV, 0, "wav", "FILE", "record the PC speaker to a WAV file"},
-    {-1, 0, "Steps, done in this order once TempleOS or the program is up", NULL, NULL},
-    {O_TYPE, 0, "type", "TEXT", "type on the keyboard: text, {ENTER} {ESC} {CTRL+x}\n{F1} {WAIT:ms} {MS:x,y} {CLICK} ...", TO},
-    {O_WAIT, 0, "wait", "SECS", "wait", TO},
-    {O_SHOT, 0, "shot", "FILE", "write a PNG of the screen: now, or with no --type or\n--wait before it, at exit", TO},
-    {O_SCREEN, 0, "screen", NULL, "print the text on the screen", TO},
-    {O_READ, 0, "read", NULL, "print what programs and command lines printed since the\nlast --read", TO},
-    {O_SHOW, 0, "show", NULL, "open the window, or bring it to the front", TO},
-    {O_HIDE, 0, "hide", NULL, "close the window, and go on without it", TO},
-    {-1, 0, "Running in the background", NULL, NULL},
-    {O_BACKGROUND, 0, "background", NULL, "no window: print the ID of this TOS when it is up and\nthe steps are done, and leave it running"},
-    {O_ID, 0, "id", "NAME", "an ID of your choice (default: four random characters)"},
-    {O_LIST, 0, "list", NULL, "show the ones that run, by ID", TO},
-    {O_TO, 0, "to", "ID", "do the rest of this command in that one: programs, steps\nand --mount.  With nothing else: HolyC from stdin, line\nby line", TO},
-    {O_CLOSE, 0, "close", "ID", "end it; \"all\" ends all of them", TO},
-    {-1, 0, "Running", NULL, NULL},
-    {O_QUIT, 0, "quit", "SECS", "exit after SECS seconds"},
-    {O_CPUS, 0, "cpus", "N", "TempleOS CPUs (default: one per host CPU)"},
-    {O_TEE, 0, "tee", NULL, "copy the text of every task to stdout"},
-    {O_DUMP, 0, "dump", NULL, "at --quit, show where every CPU is"},
-    {O_VERBOSE, 'v', "verbose", NULL, "say more", TO},
-    {O_HELP, 'h', "help", NULL, "this text", TO},
+    {O_CODE, 'e', "exec", "CODE", RUN | BUILD | START | SEND},
+    {O_OUTPUT, 'o', "output", "PROG", BUILD},
+    {O_EMBED, 0, "embed", "FILE", BUILD},
+    {O_NO_EMBED, 0, "no-embed", NULL, BUILD},
+    {O_MOUNT, 'm', "mount", "DIR", RUN | BUILD | START | SEND},
+    {O_BOOT, 'b', "boot", "L", RUN | BUILD | START},
+    {O_B_SIZE, 0, "b-size", "SIZE", RUN | BUILD | START},
+    {O_ROOT, 0, "root", "DIR", RUN | BUILD | START | SETUP},
+    {O_LIGHT, 0, "light", NULL, RUN | START | SETUP},
+    {O_NO_PATCH, 0, "no-patch", NULL, RUN | BUILD | START | SETUP},
+    {O_PATCH, 0, "patch", "A,B", RUN | BUILD | START | SETUP},
+    {O_SKIP_PATCH, 0, "skip-patch", "A,B", RUN | BUILD | START | SETUP},
+    {O_VIEW, 0, "view", "X,Y,W,H", RUN | BUILD | START | SEND},
+    {O_WINDOW, 0, "window", "X,Y,W,H", RUN | BUILD | START | SEND},
+    {O_SCALE, 0, "scale", "N", RUN | BUILD | START},
+    {O_HEADLESS, 0, "headless", NULL, RUN},
+    {O_EMACS, 0, "emacs-socket", "PATH", RUN | START | SEND},
+    {O_WAV, 0, "wav", "FILE", RUN | START},
+    {O_TYPE, 0, "type", "TEXT", RUN | START | SEND | ONCE},
+    {O_WAIT, 0, "wait", "SECS", RUN | START | SEND | ONCE},
+    {O_SHOT, 0, "shot", "FILE", RUN | START | SEND | ONCE},
+    {O_SCREEN, 0, "screen", NULL, RUN | SEND | ONCE},
+    {O_READ, 0, "read", NULL, RUN | SEND | ONCE},
+    {O_SHOW, 0, "show", NULL, RUN | START | SEND | ONCE},
+    {O_HIDE, 0, "hide", NULL, RUN | START | SEND | ONCE},
+    {O_ID, 0, "id", "NAME", START | ONCE},
+    {O_CPUS, 0, "cpus", "N", RUN | BUILD | START},
+    {O_QUIT, 0, "quit", "SECS", RUN | START},
+    {O_TEE, 0, "tee", NULL, RUN | START},
+    {O_DUMP, 0, "dump", NULL, RUN | START},
+    {O_VERBOSE, 'v', "verbose", NULL, RUN | BUILD | START | SEND},
+    {O_HELP, 'h', "help", NULL, ALL},
+    {O_VERSION, 0, "version", NULL, ALL},
 };
 
-static void help(FILE *f) {
-  fprintf(f, "usage: tos [options] [FILE.HC ...]\n\n"
-             "With no program: the TempleOS desktop.  With files or -e, TempleOS boots and\n"
-             "runs them in a terminal of their own, with their text on stdout too; TOS exits\n"
-             "when they end, with status 1 after an exception.  A file named - is stdin.\n");
-  for (size_t i = 0; i < ARRAY_LEN(table); i++) {
-    const struct Opt *o = &table[i];
-    char left[64];
-    if (o->id < 0) {
-      fprintf(f, "\n%s\n", o->name);
-      continue;
-    }
-    snprintf(left, sizeof left, "%c%c%c --%s%s%s", o->ch ? '-' : ' ', o->ch ? o->ch : ' ', o->ch ? ',' : ' ', o->name,
-             o->val ? " " : "", o->val ? o->val : "");
-    for (const char *h = o->help; h; h = strchr(h, '\n') ? strchr(h, '\n') + 1 : NULL) {
-      fprintf(f, "  %-24s %.*s\n", left, (int)strcspn(h, "\n"), h);
-      *left = 0;
-    }
-  }
+/* The status to end with: 1, too, if stdout didn't take all that was printed. */
+int host_out(int status) {
+  if (!fflush(stdout) && !ferror(stdout)) return status;
+  fputs("tos: can't write to stdout\n", stderr);
+  return 1;
 }
 
-static void step(int kind, const char *str, double num);
+/* What is wrong, and how the command goes. */
+__attribute__((noreturn)) static void usage_die(const char *why) {
+  const char *h = cmd_help[opts.cmd];
+  host_die("%s; %.*s", why, (int)strcspn(h, "\n"), h);
+}
+
+/* The command's option that a is, --view as well as --view=fit, and the
+ * value after the '='. */
+static const struct Opt *opt_find(const char *a, const char **_v) {
+  const Bool full = a[1] == '-';
+  const int n = (int)(full ? strcspn(a, "=") : strlen(a));
+  int cmds = 0;
+  for (const struct Opt *o = table; o < table + ARRAY_LEN(table); o++) {
+    if (full ? (int)strlen(o->name) != n - 2 || strncmp(o->name, a + 2, n - 2) : n != 2 || o->ch != a[1]) continue;
+    if (o->cmds >> opts.cmd & 1) {
+      *_v = a[n] ? a + n + 1 : NULL;
+      return o;
+    }
+    cmds |= o->cmds & ALL;
+  }
+  if (!cmds) host_die("no option %.*s; tos help%s%s shows them", n, a, opts.cmd == CMD_HELP ? "" : " ", opts.cmd == CMD_HELP ? "" : cmd_names[opts.cmd]);
+  char list[200] = "";
+  for (int c = 0; c < CMD_NUM; c++)
+    if (cmds >> c & 1) {
+      cmds &= ~(1 << c);
+      strcat(list, cmd_names[c]);
+      if (cmds) strcat(list, cmds & (cmds - 1) ? ", " : " and ");
+    }
+  host_die("%.*s belongs to tos %s", n, a, list);
+}
 
 static double number(const struct Opt *o, const char *v, double lo, double hi) {
   char *e;
@@ -145,6 +157,8 @@ static char *read_stdin(void) {
 }
 
 static void program(const char *s, Bool code) {
+  struct stat st;
+  if (!code && !stat(s, &st) && S_ISDIR(st.st_mode)) host_die("%s is a folder; --mount %s makes it a drive", s, s);
   if (opts.nprogs == ARRAY_LEN(opts.progs)) host_die("too many programs");
   opts.progs[opts.nprogs++] = (Prog){s, code};
 }
@@ -176,51 +190,27 @@ static void mount(const char *v) {
     int let = drive_letter((U8)v[0]);
     if (let < 'D' || let > 'L') host_die("--mount %s: the letters are D to L", v);
     if (opts.drives[let - 'A']) host_die("--mount %s: %c: is %s already", v, let, opts.drives[let - 'A']);
-    opts.drives[let - 'A'] = (char *)v + 2;
+    opts.drives[let - 'A'] = folder("--mount", v + 2);
   } else {
     if (opts.nmounts == ARRAY_LEN(opts.mounts)) host_die("--mount %s: no free drive letter", v);
-    opts.mounts[opts.nmounts++] = v;
+    opts.mounts[opts.nmounts++] = folder("--mount", v);
   }
 }
 
-/* The host folders of the mounted drives.  After --install, which may make
- * one of them. */
-void opts_drives(void) {
-  for (int i = 0; i < 26; i++)
-    if (opts.drives[i]) opts.drives[i] = folder("--mount", opts.drives[i]);
-}
-
-/* What only makes sense together. */
-static void check(const char *not_to) {
-  const Bool client = opts.to || opts.list || opts.ncloses;
-  if (client && not_to)
-    host_die("--%s is for a TOS that starts, not with --%s", not_to, opts.to ? "to" : opts.list ? "list" : "close");
-  if (opts.to) {
-    /* Here TOS runs already: a folder without a letter gets the next free
-     * drive there, and the steps all come now. */
-    for (int i = 0; i < 26; i++)
-      if (opts.drives[i]) opts.drives[i] = folder("--mount", opts.drives[i]);
-    for (int i = 0; i < opts.nmounts; i++) opts.mounts[i] = folder("--mount", opts.mounts[i]);
-    if (host_emacs_socket) step(STEP_FRONT, host_emacs_socket, 0);
-    return;
-  }
-  if (opts.output) {
-    const char *slash = strrchr(opts.output, '/');
-    if (!opts.nprogs) host_die("--output %s: of which program?", opts.output);
-    if (!strcmp(slash ? slash + 1 : opts.output, "tos"))
-      host_die("--output %s: choose another name; the program would have its files in ~/.local/share/tos, as TOS has its C:", opts.output);
-    host_headless = TRUE;
-  }
-  if (opts.light && opts.full) host_die("--light and --full: it is one or the other");
-  if (client && (opts.nprogs || opts.nsteps || opts.nmounts)) host_die("in which TOS?  Say --to ID; tos --list shows them");
+/* The folders without a letter get the free ones, from D: on.  With tos
+ * send they are for the TOS there to give. */
+static void mounts_place(void) {
   for (int i = 0; i < opts.nmounts; i++) {
     int l = 'D';
     while (l <= 'L' && opts.drives[l - 'A']) l++;
     if (l > 'L') host_die("--mount %s: no free drive letter", opts.mounts[i]);
-    opts.drives[l - 'A'] = (char *)opts.mounts[i];
+    opts.drives[l - 'A'] = opts.mounts[i];
   }
-  /* The steps before the first --type or --wait: how it starts, and a
-   * picture at its end. */
+}
+
+/* The steps before the first --type or --wait are about how TOS starts, and
+ * a picture at its end. */
+static void steps_first(void) {
   int n = 0;
   for (; n < opts.nsteps; n++) {
     const Step *s = &opts.steps[n];
@@ -229,51 +219,63 @@ static void check(const char *not_to) {
     else if (s->kind == STEP_WINDOW) {
       host_win = s->view;
       opts.window_given = TRUE;
-    }
-    else if (s->kind == STEP_VIEW && !s->view.w)
-      view_fit = opts.window_given = TRUE;
-    else if (s->kind == STEP_VIEW) {
-      view_fit = FALSE;
+    } else if (s->kind == STEP_VIEW) {
+      view_fit = !s->view.w;
       opts.window_given = TRUE;
-      view_set(s->view.x, s->view.y, s->view.w, s->view.h);
+      if (!view_fit) view_set(s->view.x, s->view.y, s->view.w, s->view.h);
     } else
       break;
   }
   opts.nsteps -= n;
   memmove(opts.steps, opts.steps + n, opts.nsteps * sizeof *opts.steps);
-  if (opts.output && (opts.nsteps || opts.exit_shot || opts.background))
-    host_die("--output only makes the program: no steps, and not in the background");
-  if (opts.background) {
-    host_headless = TRUE;
-    for (int i = 0; i < opts.nsteps; i++)
-      if (opts.steps[i].kind == STEP_SCREEN || opts.steps[i].kind == STEP_READ)
-        host_die("--%s: with --background, ask for it afterwards: tos --to ID --%s",
-                 opts.steps[i].kind == STEP_READ ? "read" : "screen", opts.steps[i].kind == STEP_READ ? "read" : "screen");
-  }
 }
 
-static int arg_n;
-static char **arg_v;
-static Bool *arg_prog;             /* a program, or its -e */
-
-/* The arguments to start over with: without those done once, and maybe
- * without the programs. */
-char **reboot_args(Bool progs) {
-  int argc = arg_n, n = 0;
-  char **argv = arg_v, **res = host_need(calloc(argc + 1, sizeof(char *)));
-  for (int i = 0; i < argc; i++) {
-    if (arg_prog[i] && !progs) continue;
-    static const char *once[] = {"--install", "--type", "--wait", "--shot", "--id", "--factory-reset", "--screen", "--read",
-                                 "--show", "--hide", "--background", "--light", "--full"};
-    Bool skip = FALSE;
-    for (size_t k = 0; i && !skip && k < ARRAY_LEN(once); k++) {
-      size_t l = strlen(once[k]);
-      if (strncmp(argv[i], once[k], l) || (argv[i][l] && argv[i][l] != '=')) continue;
-      skip = TRUE;
-      if (k < 5 && !argv[i][l]) i++;     /* and its value */
-    }
-    if (!skip) res[n++] = argv[i];
+/* Is the command line complete, and nothing too much? */
+static void check(void) {
+  const int max = opts.cmd == CMD_STOP ? INT_MAX : opts.cmd == CMD_SEND || opts.cmd == CMD_INSTALL || opts.cmd == CMD_HELP ? 1 : 0;
+  if (opts.nwords > max) {
+    char why[200];
+    snprintf(why, sizeof why, "one argument too many: %.100s", opts.words[max]);
+    usage_die(why);
   }
+  switch (opts.cmd) {
+    case CMD_SEND:
+    case CMD_STOP:
+      if (!opts.nwords) usage_die("which one?  tos list shows them");
+      for (int i = 0; i < opts.nwords; i++)
+        if (!id_ok(opts.words[i])) host_die("%s: that is no ID; tos list shows them", opts.words[i]);
+      return;
+    case CMD_INSTALL:
+      if (opts.nwords && opts.root) usage_die("--root is for C:, and DIR for another folder");
+      return;
+    case CMD_BUILD: {
+      if (!opts.output) usage_die("-o PROG is missing");
+      if (!opts.nprogs) usage_die("there is no program to make it of");
+      const char *slash = strrchr(opts.output, '/');
+      if (!strcmp(slash ? slash + 1 : opts.output, "tos"))
+        host_die("-o %s: choose another name; the program would have its files in ~/.local/share/tos, as TOS has its C:", opts.output);
+      break;
+    }
+    case CMD_START: opts.background = TRUE; break;
+    case CMD_RUN: break;
+    default: return;
+  }
+  if (opts.cmd != CMD_RUN) host_headless = TRUE;
+  mounts_place();
+  steps_first();
+}
+
+static char **arg_v;
+static enum { ARG_KEEP, ARG_ONCE, ARG_PROG } *arg_kind;
+
+/* The arguments to start over with, after the command: without those done
+ * once, and maybe without the programs. */
+char **reboot_args(Bool progs) {
+  int argc = 0, n = 0;
+  while (arg_v[argc]) argc++;
+  char **res = host_need(calloc(argc + 1, sizeof(char *)));
+  for (int i = 1; i < argc; i++)
+    if (arg_kind[i] == ARG_KEEP || (arg_kind[i] == ARG_PROG && progs)) res[n++] = arg_v[i];
   return res;
 }
 
@@ -291,18 +293,13 @@ static void option(const struct Opt *o, const char *v) {
       opts.boot = (char)drive_letter((U8)v[0]);
       if (opts.boot < 'A' || opts.boot > 'Z' || (v[1] && (v[1] != ':' || v[2])))
         host_die("--boot %s: not a drive letter", v);
-      opts.boot_given = TRUE;
       break;
     case O_B_SIZE: opts.b_blks = blks_opt(o, v); break;
-    case O_INSTALL: opts.install = v; break;
-    case O_RESET: opts.reset = TRUE; break;
-    case O_LIGHT: opts.light = TRUE; break;
-    case O_FULL: opts.full = TRUE; break;
     case O_ROOT: opts.root = folder("--root", v); break;
+    case O_LIGHT: opts.light = TRUE; break;
     case O_NO_PATCH: patches_select("", TRUE); break;
     case O_PATCH: patches_select(v, TRUE); break;
     case O_SKIP_PATCH: patches_select(v, FALSE); break;
-    case O_LIST_PATCHES: patches_list(); exit(0);
     case O_VIEW:
       step(STEP_VIEW, v, 0);
       opts.steps[opts.nsteps - 1].view = view_opt(o, v);
@@ -317,14 +314,17 @@ static void option(const struct Opt *o, const char *v) {
       break;
     case O_HEADLESS: host_headless = TRUE; break;
     case O_EMACS: {
-      char *full = NULL;               /* for --to: the other TOS runs in another folder */
-      if (v[0] != '/' && (full = getcwd(NULL, 0))) {
-        char *p = host_need(malloc(strlen(full) + strlen(v) + 2));
-        sprintf(p, "%s/%s", full, v);
+      char *dir = v[0] != '/' ? getcwd(NULL, 0) : NULL;     /* the TOS that connects may run in another folder */
+      if (dir) {
+        char *p = host_need(malloc(strlen(dir) + strlen(v) + 2));
+        sprintf(p, "%s/%s", dir, v);
         v = p;
       }
-      free(full);
-      host_emacs_socket = v;
+      free(dir);
+      if (opts.cmd == CMD_SEND)
+        step(STEP_FRONT, v, 0);
+      else
+        host_emacs_socket = v;
       break;
     }
     case O_WAV: snd_wav_filename = (U8 *)v; break;
@@ -335,73 +335,101 @@ static void option(const struct Opt *o, const char *v) {
     case O_READ: step(STEP_READ, NULL, 0); break;
     case O_SHOW: step(STEP_SHOW, NULL, 0); break;
     case O_HIDE: step(STEP_HIDE, NULL, 0); break;
-    case O_BACKGROUND: opts.background = TRUE; break;
     case O_ID:
       if (!id_ok(v) || !strcmp(v, "all")) host_die("--id %s: it takes up to 32 letters, digits, - and _", v);
       opts.id = v;
       break;
-    case O_LIST: opts.list = TRUE; break;
-    case O_TO:
-      if (!id_ok(v)) host_die("--to %s: that is no ID; tos --list shows them", v);
-      opts.to = v;
-      break;
-    case O_CLOSE:
-      if (!id_ok(v)) host_die("--close %s: that is no ID; tos --list shows them", v);
-      if (opts.ncloses == ARRAY_LEN(opts.closes)) host_die("too many of --close");
-      opts.closes[opts.ncloses++] = v;
-      break;
-    case O_QUIT: opts.quit = number(o, v, 0.001, 1e9); break;
     case O_CPUS:
       opts.cpus = (int)number(o, v, 1, MP_PROCESSORS_NUM);
       opts.cpus_given = TRUE;
       break;
+    case O_QUIT: opts.quit = number(o, v, 0.001, 1e9); break;
     case O_TEE: tos_tee = TRUE; break;
     case O_DUMP: opts.dump = TRUE; break;
     case O_VERBOSE: tos_verbose++; break;
-    case O_HELP: help(stdout); exit(0);
   }
 }
 
+static int cmd_named(const char *s) {
+  int c = 0;
+  while (c < CMD_NUM && strcmp(cmd_names[c], s)) c++;
+  return c < CMD_NUM ? c : -1;
+}
+
+/* tos help [COMMAND], and --help: with no command, the overview. */
+__attribute__((noreturn)) static void help(const char *name) {
+  const int c = name ? cmd_named(name) : CMD_HELP;
+  if (c < 0) host_die("no command %s; tos help shows them", name);
+  fputs(cmd_help[c], stdout);
+  exit(host_out(0));
+}
+
+/* A word that is no option: a program, or one of opts.words.  named: the
+ * command was given. */
+static void word(const char *s, Bool named) {
+  if (!(1 << opts.cmd & (RUN | BUILD | START | SEND)) || (opts.cmd == CMD_SEND && !opts.nwords))
+    opts.words[opts.nwords++] = s;
+  else if (!strcmp(s, "-"))
+    program(read_stdin(), TRUE);
+  else if (!named && cmd_named(s) >= 0 && access(s, F_OK))
+    host_die("no file %s; a command goes first: tos %s", s, s);
+  else
+    program(s, FALSE);
+}
+
 void opts_parse(int argc, char **argv) {
-  const char *not_to = NULL;       /* the first option that does not go with --to */
-  arg_n = argc;
+  int i = 1;
+  struct stat st;
+  Bool named = FALSE;
   arg_v = argv;
-  arg_prog = host_need(calloc(argc + 1, sizeof(Bool)));
+  arg_kind = host_need(calloc(argc + 1, sizeof *arg_kind));
+  opts.words = host_need(calloc(argc + 1, sizeof *opts.words));
   patches_select(NULL, FALSE);
-  for (int i = 1; i < argc; i++) {
+  if ((opts.rebooted = getenv("TOS_REBOOT"))) {
+    opts.rebooted = host_need(strdup(opts.rebooted));
+    unsetenv("TOS_REBOOT");
+  }
+  opts.cmd = CMD_RUN;
+  if (argc > 1 && argv[1][0] != '-') {
+    const int c = cmd_named(argv[1]);
+    if (c < 0 && stat(argv[1], &st)) host_die("no command or file %s", argv[1]);
+    if (c >= 0) {
+      opts.cmd = c;
+      named = TRUE;
+      arg_kind[i++] = ARG_ONCE;
+    }
+  }
+  for (; i < argc; i++) {
     const char *a = argv[i], *v = NULL;
-    const struct Opt *o = NULL;
     if (!strcmp(a, "--")) {
-      for (arg_prog[i] = TRUE; ++i < argc; arg_prog[i] = TRUE) program(argv[i], FALSE);
+      arg_kind[i] = ARG_PROG;
+      while (++i < argc) {
+        arg_kind[i] = ARG_PROG;
+        if (1 << opts.cmd & (RUN | BUILD | START)) program(argv[i], FALSE);
+        else word(argv[i], TRUE);
+      }
       break;
     }
     if (a[0] != '-' || !a[1]) {
-      arg_prog[i] = TRUE;
-      if (*a == '-')
-        program(read_stdin(), TRUE);
-      else
-        program(a, FALSE);
+      arg_kind[i] = ARG_PROG;
+      word(a, named);
       continue;
     }
-    if (a[1] == '-') {
-      size_t n = strcspn(a + 2, "=");
-      for (size_t k = 0; k < ARRAY_LEN(table); k++)
-        if (table[k].id >= 0 && strlen(table[k].name) == n && !strncmp(table[k].name, a + 2, n)) o = &table[k];
-      if (a[2 + n]) v = a + 3 + n;
-    } else
-      for (size_t k = 0; k < ARRAY_LEN(table); k++)
-        if (table[k].id >= 0 && table[k].ch == a[1] && !a[2]) o = &table[k];
-    if (!o) host_die("no option %s; tos --help shows them", a);
-    arg_prog[i] = o->id == O_CODE;
+    const struct Opt *o = opt_find(a, &v);
+    if (o->id == O_HELP) help(named && opts.cmd != CMD_HELP ? cmd_names[opts.cmd] : NULL);
+    if (o->id == O_VERSION) {
+      puts("tos " TOS_VERSION " (TempleOS 5.03)");
+      exit(host_out(0));
+    }
+    arg_kind[i] = o->id == O_CODE ? ARG_PROG : o->cmds & ONCE ? ARG_ONCE : ARG_KEEP;
     if (o->val && !v) {
-      if (++i == argc) host_die("--%s needs a value: %s", o->name, o->val);
+      if (++i == argc) host_die("%s needs a value: %s", a, o->val);
       v = argv[i];
-      arg_prog[i] = o->id == O_CODE;
+      arg_kind[i] = arg_kind[i - 1];
     } else if (!o->val && v)
       host_die("--%s takes no value", o->name);
-    if (!(o->flags & TO) && !not_to) not_to = o->name;
     option(o, v);
   }
-  if (getenv("TOS_BACKGROUND")) opts.background = TRUE;   /* it rebooted: background() */
-  check(not_to);
+  if (opts.cmd == CMD_HELP && opts.nwords < 2) help(opts.nwords ? opts.words[0] : NULL);
+  check();
 }

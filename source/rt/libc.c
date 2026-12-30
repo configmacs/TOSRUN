@@ -1,4 +1,4 @@
-/* libc.c --- the C library of the programs that tos -o makes.
+/* libc.c --- the C library of the programs that tos build makes.
  *
  * They run on any x86-64 Linux, whatever C library it has, or none: this
  * is the part of one that TOS's kernel uses, straight on system calls.

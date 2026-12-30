@@ -159,7 +159,7 @@ Bool on_cpu0(void (*fn)(void *arg), void *arg, double secs);
 void remote_claim(void);
 void remote_start(void);
 const char *remote_id(void);       /* "" if it has none */
-char **remote_reboot(char **argv);
+char **remote_reboot(char **args);
 char **reboot_args(Bool progs);
 Bool id_ok(const char *id);
 Bool host_watched(void);           /* somebody sees the screen */
@@ -170,28 +170,32 @@ void background_ready(void);
 void background_log_cut(void);
 int client_main(void);
 
-/* opts.c: the command line */
+/* opts.c: the command line; help.c: the text of tos help for each command */
+enum { CMD_RUN, CMD_BUILD, CMD_START, CMD_SEND, CMD_LIST, CMD_STOP, CMD_INSTALL, CMD_RESET, CMD_PATCHES, CMD_HELP, CMD_NUM };
+extern const char *const cmd_help[CMD_NUM];
 enum { STEP_TYPE, STEP_WAIT, STEP_SHOT, STEP_SCREEN, STEP_READ, STEP_VIEW, STEP_WINDOW, STEP_SHOW, STEP_HIDE, STEP_FRONT };
 typedef struct Step { int kind; const char *str; double num; HostView view; } Step;
 typedef struct Opts {
+  int cmd, nwords;
+  const char **words;              /* its arguments, but for programs: the IDs, the folder */
   char *root;                      /* the folder with C:, which need not be there yet; NULL: none */
   char *drives[26];                /* the host folder of each drive, or NULL */
   char boot;                       /* the drive to boot from */
   I64 b_blks;                      /* the size of B: */
-  Bool boot_given, reset, light, full, dump;
-  Bool background, list, no_embed, cpus_given, window_given;
-  const char *install, *exit_shot, *id, *to, *output;
+  Bool light, dump, background, no_embed, cpus_given, window_given;
+  const char *exit_shot, *id, *output;
+  const char *rebooted;            /* the ID that this process had before Reboot(), or ""; NULL: it is new */
   double quit;
-  int cpus, nsteps, nprogs, ncloses, nmounts, nembeds;
-  const char *closes[64], *embeds[256];
-  const char *mounts[26];          /* --to: for the next free drives there */
+  int cpus, nsteps, nprogs, nmounts, nembeds;
+  const char *embeds[256];
+  char *mounts[26];                /* tos send: for the next free drives there */
   Step steps[256];
   Prog progs[256];
 } Opts;
 extern Opts opts;
 #define B_BLKS 0x20000             /* 64 MB, as TempleOS's installer has it */
 void opts_parse(int argc, char **argv);
-void opts_drives(void);
+int host_out(int status);
 
 /* link.c: the program that was compiled last, as an executable */
 void link_program(const char *file);
@@ -218,8 +222,7 @@ U8 *host_file_get(const char *path, I64 *_size);
 U8 *host_expand(const U8 *file, I64 size, I64 *_size);         /* compress.c */
 U8 *host_compress(const U8 *src, I64 size, I64 *_size);
 U8 *host_text_get(const char *path, I64 *_size);    /* a .Z file expanded */
-enum { C_KEEP, C_NEW, C_RESET };                    /* the C: that is there: use it; an error; replace it */
-void install_c(const char *root, Bool light, int how);
+Bool install_c(const char *root, Bool light, Bool reset);
 void install_to(const char *dir, Bool light);
 Bool host_is_installed(const char *dir);
 void patches_select(const char *list, Bool only);

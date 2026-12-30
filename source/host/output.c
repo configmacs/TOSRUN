@@ -234,7 +234,7 @@ static void *std_main(void *arg) {
 void std_start(void) {
   static Bool done;
   mu_lock(&std_mu);
-  if (!done && !opts.to) {
+  if (!done && opts.cmd != CMD_SEND) {
     pthread_t t;
     done = TRUE;
     if (!pthread_create(&t, NULL, std_main, NULL)) pthread_setname_np(t, "tos-stdout"), pthread_detach(t);
@@ -244,7 +244,7 @@ void std_start(void) {
 }
 
 void std_write(const char *s, size_t n) {
-  if (opts.to) {                    /* a client has nothing else to do, and ends without tos_exit() */
+  if (opts.cmd == CMD_SEND) {       /* a client has nothing else to do, and ends without tos_exit() */
     fwrite(s, 1, n, stdout);
     fflush(stdout);
     return;

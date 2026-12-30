@@ -1050,7 +1050,7 @@ static Bool in_one_block(U64 a, U64 n) {
 
 /* Can a program have its data in the n bytes at a?  That is in low memory, in
  * one of the heaps (not in what that goes by), and in the variables of a program
- * that tos -o made.  one: it is all in one block. */
+ * that tos build made.  one: it is all in one block. */
 Bool mem_for_data(U64 a, U64 n, Bool one) {
   if (!n || a + n < a) return FALSE;
 #ifdef TOS_RT

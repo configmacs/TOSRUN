@@ -1919,7 +1919,7 @@ void mp_start(I64 n) {
 }
 
 #ifdef TOS_RT                      /* a program that uses them (host/link.c, wants_cpus()) */
-int rt_cpus;                       /* tos -o --cpus N */
+int rt_cpus;                       /* tos build --cpus N */
 RT_INIT(12, mp_start) { mp_start(rt_cpus ? rt_cpus : sysconf(_SC_NPROCESSORS_ONLN)); }
 #endif
 

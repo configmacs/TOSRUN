@@ -3,7 +3,7 @@
 
     mkpatch.py NAME DRIVE FILE ...
 
-DRIVE is a folder with TempleOS as it came (tos --install DIR --no-patch).
+DRIVE is a folder with TempleOS as it came (tos install DIR --no-patch).
 For each FILE (Demo/Graphics/FontEd.HC), the first call copies the file,
 expanded, to patches/NAME/FILE, to edit there, and adds its "original:"
 line to patches/NAME/patch.txt, which tells TOS that the drive's file is

@@ -1,7 +1,7 @@
 /* prog.c --- programs from the host, and the terminals they run in.
  *
  * A job is what one command gives TOS to run, HolyC files and code:
- * tos FILE.HC, or tos --to ID -e CODE for a TOS that runs already.  It
+ * tos FILE.HC, or tos send ID -e CODE for a TOS that runs already.  It
  * runs in the main terminal: that of the programs TOS started with, or
  * else the one that has the focus when the first job comes.  So a job
  * finds what the ones before it defined.  When the main terminal is busy
@@ -168,8 +168,7 @@ static Bool run_file(HostJob *j, const char *file) {
   Bool err = FALSE;
   U8 *name = NULL, *text = host_text_get(file, &size);
   if (!text && errno != ENOENT && errno != ENOTDIR) {
-    job_say(j, errno == EISDIR ? "tos: can't read %s: %s; to use a folder, --mount it" : "tos: can't read %s: %s", file,
-            strerror(errno));
+    job_say(j, "tos: can't read %s: %s", file, strerror(errno));
     return FALSE;
   }
   if (text) name = drive_name(file);
@@ -268,10 +267,10 @@ Bool job_waits(HostJob *j, char *why, size_t max) {
     name[n] = 0;
   }
   if (d)
-    snprintf(why, max, "%s is in the debugger, and all others wait; G; ends that: tos --to %s --type '{CTRL+ALT+c}G;{ENTER}'", name, remote_id());
+    snprintf(why, max, "%s is in the debugger, and all others wait; G; ends that: tos send %s --type '{CTRL+ALT+c}G;{ENTER}'", name, remote_id());
   else if (secs > 1) {
     const char key = break_time(t) > tS() - secs ? 'x' : 'c';     /* it has caught that, and goes on */
-    snprintf(why, max, "%s keeps TempleOS to itself; <CTRL-ALT-%c> ends that: tos --to %s --type '{CTRL+ALT+%c}'", name, key, remote_id(), key);
+    snprintf(why, max, "%s keeps TempleOS to itself; <CTRL-ALT-%c> ends that: tos send %s --type '{CTRL+ALT+%c}'", name, key, remote_id(), key);
   } else
     snprintf(why, max, "TempleOS is busy");
   return TRUE;

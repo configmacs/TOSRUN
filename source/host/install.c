@@ -384,7 +384,7 @@ void patches_select(const char *list, Bool only) {
     for (char *n = strtok_r(l, ", ", &save); n; n = strtok_r(NULL, ", ", &save)) {
       Patch *p = patches;
       while (p && strcmp(p->name, n)) p = p->next;
-      if (!p) host_die("no patch %s; tos --list-patches shows them", n);
+      if (!p) host_die("no patch %s; tos patches shows them", n);
       p->on = only;
     }
     free(l);
@@ -750,33 +750,29 @@ static Bool in_originals(const char *dir) {
   return res;
 }
 
-/* Is there a C:?  Then C_NEW ends here.  A link that leads nowhere is one,
- * too: what it stands for may only be away. */
-static Bool c_exists(const char *c, Bool light, int how) {
+/* Is there a C:?  A link that leads nowhere is one, too: what it stands for
+ * may only be away. */
+static Bool c_exists(const char *c) {
   struct stat st;
-  if (lstat(c, &st)) return FALSE;
-  if (how == C_NEW)
-    host_die("--%s: there is a C: already (%s), and it stays as it is; with --factory-reset a new one takes its place",
-             light ? "light" : "full", c);
-  return TRUE;
+  return !lstat(c, &st);
 }
 
-/* C: in root, which is made if need be.  C_KEEP: if there is none yet.
- * C_NEW: the same, but it is an error if there is one.  C_RESET: a new one,
- * with the old one kept beside it. */
-void install_c(const char *root, Bool light, int how) {
+/* C: in root, which is made if need be, if there is none yet; with reset a
+ * new one in any case, and the old one is kept beside it.  FALSE: there is
+ * one, and it stays as it is. */
+Bool install_c(const char *root, Bool light, Bool reset) {
   char c[4200], tmp[4300], old[4400], when[32];
   if (!root) host_die("there is no home folder for C: to go in; --root DIR puts it elsewhere");
   snprintf(c, sizeof c, "%s/C", root);
-  if (c_exists(c, light, how) && how == C_KEEP) return;
+  if (c_exists(c) && !reset) return FALSE;
   Edition l = edition(light);
   if (in_originals(root)) host_die("can't make a C: in %s: that is where TOS has the originals", root);
   const int why = make_parents(c, 0700);
   int lock = dir_lock(root);
   if (lock < 0)
     host_die("can't %s the folder %s for C: (%s); --root DIR puts it elsewhere", why ? "make" : "open", root, strerror(why ? why : errno));
-  const Bool have = c_exists(c, light, how);       /* another TOS may have made it meanwhile */
-  if (!have || how == C_RESET) {
+  const Bool have = c_exists(c);        /* another TOS may have made it meanwhile */
+  if (!have || reset) {
     fprintf(stderr, "tos: installing the %s TempleOS as C: (%s)\n", light ? "light" : "full", c);
     snprintf(tmp, sizeof tmp, "%s/C.new", root);
     tree_rm(tmp);                       /* what a failed start left */
@@ -802,15 +798,16 @@ void install_c(const char *root, Bool light, int how) {
   }
   close(lock);
   edition_free(&l);
+  return !have || reset;
 }
 
-/* tos --install DIR */
+/* tos install DIR */
 void install_to(const char *dir, Bool light) {
   char p[4300];
   const char *first = NULL;
   struct stat st;
   Edition l = edition(light);
-  if (in_originals(dir)) host_die("--install %s: that is where TOS has the originals; choose another folder", dir);
+  if (in_originals(dir)) host_die("install %s: that is where TOS has the originals; choose another folder", dir);
   snprintf(p, sizeof p, "%s/", dir);
   const int why = make_parents(p, 0777);
   char *out = realpath(dir, NULL);

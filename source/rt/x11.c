@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 extern const char rt_name[];
-HostView host_win;                 /* tos -o with --window, or --scale */
+HostView host_win;                 /* tos build with --window, or --scale */
 I64 host_scale;
 
 static int fd = -1, wake_fd = -1;

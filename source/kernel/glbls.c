@@ -59,7 +59,7 @@ CDate Now(void);
 
 /* ------------------------------------------------------------ setup
  *
- * A program that tos -o makes does only what is for things that it has
+ * A program that tos build makes does only what is for things that it has
  * (RT_INIT, rt/rt.h). */
 
 RT_INIT_HC(10, sys_cache_line_width) {

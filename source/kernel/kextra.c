@@ -1108,7 +1108,7 @@ U8 *Mem32DevAlloc(I64 size, I64 alignment) { return NULL; }
 
 /* ------------------------------------------------------------ AOT (Compiler/CMain.HC, Kernel/KLoad.HC) */
 
-/* hc/module.c.  A program that tos -o made has no compiler of TempleOS's. */
+/* hc/module.c.  A program that tos build made has no compiler of TempleOS's. */
 #ifdef TOS_RT
 I64 Cmp(U8 *filename, U8 *map_name, U8 *out_name, I64 mapfile_drv_let) {
   PrintErr((U8 *)"Cmp: this program can't write .BIN files.\n");

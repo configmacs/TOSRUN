@@ -5,7 +5,7 @@
  * whenever it changes and turns key presses into PC scan codes (set 1,
  * as the 8042 hands them to TempleOS) and mouse moves into mouse
  * interrupts.  It starts when a window is first wanted, which can be
- * while TOS runs (tos --to ID --show); other threads leave word for it
+ * while TOS runs (tos send ID --show); other threads leave word for it
  * in want. */
 #include "../tos.h"
 #include "host.h"

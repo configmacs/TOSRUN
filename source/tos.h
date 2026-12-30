@@ -20,6 +20,8 @@
 #include <stdarg.h>
 #include "gen/tos.h"
 
+#define TOS_VERSION "0.1"
+
 #define TRUE  1
 #define FALSE 0
 
@@ -139,7 +141,7 @@ static inline Bool mem_addr(U64 a) {
   const MemRegion *m = mem_region(a);
   return (a >= m->base && a < m->low_end) || (a >= m->high_base && a < m->limit);
 }
-#define RT_VARS_END 0x70000000UL   /* what a program of tos -o has itself ends below that */
+#define RT_VARS_END 0x70000000UL   /* what a program of tos build has itself ends below that */
 
 void mem_init(void);
 extern int mem_prot;               /* the PROT_ flags of TempleOS's memory */
@@ -151,7 +153,7 @@ extern int mem_prot;               /* the PROT_ flags of TempleOS's memory */
 enum { MEM_SYS = 1, MEM_CODE = 2, MEM_ZERO = 4, MEM_THIN = 8, MEM_LITTLE = 16 };
 void *pages_alloc(I64 size, I64 want, int what);
 Bool host_mem_left(I64 size);             /* for C code that needs much */
-void *host_need(void *p);                 /* p; without memory (NULL) TOS ends: for tos -o */
+void *host_need(void *p);                 /* p; without memory (NULL) TOS ends: for tos build */
 Bool pages_free(void *p, I64 used);       /* used: more than that was not written to; ALL_USED: who knows */
 #define ALL_USED I64_MAX
 Bool page_guard(U8 *page, Bool on);       /* a page below a stack, which can't be read */
