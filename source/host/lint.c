@@ -5,10 +5,13 @@
  * has a name in TempleOS.  First comes what a TempleOS has compiled when it is
  * up: C:/StartOS.HC, with all of Adam.  A file that others #include is checked
  * as the part of a program that it is: the topmost of them is compiled, but
- * findings are only told from the files that were asked for.
+ * findings are only told from the files that were asked for, and errors from
+ * those that they #include.
  *
- * .tos-lint~NAME stands for NAME in the same folder: there an editor puts the
- * text that isn't saved yet.  An #include of NAME reads that, too. */
+ * .tos-lint~NAME stands for NAME beside it: there an editor puts the text that
+ * isn't saved yet.  An #include of NAME reads that, too.  NAME can be a link to
+ * the file, so that the editor needs no place in the file's folder, and the
+ * file need not be there yet. */
 #include "../hc/hc.h"
 #include "host.h"
 #include <ctype.h>
@@ -112,6 +115,35 @@ static File *file_at(const char *path, const char *name) {
   else files = f;
   return f;
 }
+
+/* The path of what the COPY at path stands for, or NULL if that is no COPY. */
+static char *original(const char *path) {
+  const char *const slash = strrchr(path, '/'), *const base = slash ? slash + 1 : path;
+  char link[4200], to[8400];
+  if (strncmp(base, COPY, strlen(COPY))) return NULL;
+  snprintf(link, sizeof link, "%.*s%s", (int)(base - path), path, base + strlen(COPY));
+  char *res = realpath(link, NULL);
+  if (res) return res;
+  /* It isn't there yet: its folder is. */
+  char *end = to;
+  if (strchr(link, '/')) end += sprintf(to, "%.*s", (int)(strrchr(link, '/') + 1 - link), link);
+  const ssize_t n = readlink(link, end, 4096);
+  if (n > 0 && *end == '/') memmove(to, end, n), to[n] = 0;
+  else if (n > 0) end[n] = 0;
+  else snprintf(to, sizeof to, "%s", link);
+  end = strrchr(to, '/');
+  if (end) *end = 0;
+  char *const dir = realpath(!end ? "." : end == to ? "/" : to, NULL);
+  if (!dir) return NULL;
+  const char *const name = end ? end + 1 : to;
+  res = host_need(malloc(strlen(dir) + strlen(name) + 2));
+  sprintf(res, "%s/%s", dir[1] ? dir : "", name);
+  free(dir);
+  return res;
+}
+
+/* Where it is, or for a COPY, where the file is that it stands for. */
+static const char *place(const File *f) { return f->stands_for ? f->stands_for->path : f->path; }
 
 /* What stands for it, or itself. */
 static File *now(File *f) {
@@ -238,12 +270,13 @@ static void target(const char *path, const char *name) {
     cant_read(name);
     return;
   }
-  const char *slash = strrchr(path, '/'), *base = slash ? slash + 1 : path;
-  if (!strncmp(base, COPY, strlen(COPY))) {
-    char orig[4200];
-    snprintf(orig, sizeof orig, "%.*s%s", (int)(base - path), path, base + strlen(COPY));
-    f->stands_for = file_at(orig, NULL);
+  char *const orig = original(path);
+  if (orig && !(f->stands_for = file_at(orig, NULL))) {
+    f->stands_for = host_need(calloc(1, sizeof *f));
+    f->stands_for->path = str(orig);
+    f->stands_for->f.name = str(name);
   }
+  free(orig);
   target_add(f, name);
 }
 
@@ -315,12 +348,17 @@ static void tree_find(void) {
   const char *const given = opts.lint.tree;
   if (given) {
     if (!tree_at(given, FALSE)) host_die("--tree %s: that is no TempleOS; there is no Kernel/KernelA.HH in it", given);
-  } else if (!(opts.nwords && tree_at(opts.words[0], TRUE)) && !tree_at(".", TRUE)) {
+    return;
+  }
+  char *const orig = opts.nwords ? original(opts.words[0]) : NULL;
+  if (orig) *strrchr(orig, '/') = 0;             /* it need not be there itself */
+  if (!(opts.nwords && tree_at(orig ? orig : opts.words[0], TRUE)) && !tree_at(".", TRUE)) {
     tree = host_data_dir("disk/lite");
     over = host_data_dir("disk/full");
     own_tree = TRUE;
     if (!tree) host_die("there is no folder disk/lite beside tos, nor in ../share/tos; --tree DIR says where a TempleOS is");
   }
+  free(orig);
 }
 
 /* The file's name in TempleOS, "C:/Demo/X.HC" or "D:/Src/X.HC".  D: may have
@@ -396,7 +434,7 @@ static void index_file(File *f) {
   f->indexed = TRUE;
   char *text = (char *)host_text_get(f->path, &size);
   if (!text) return;
-  U8 *name = tos_name(f->path);
+  U8 *name = tos_name(place(f));
   folder_of(name);
   Free(name);
   for (char *s = text, *e; *s; s = e + (*e == '\n')) {
@@ -424,14 +462,14 @@ static void index_path(const char *path, const char *name) {
 /* Of f's own folder, and a few above it; of the tree all. */
 static void index_around(File *f) {
   static Bool tree_done;
-  if (in_folder(f->path, tree) || in_folder(f->path, over)) {
+  if (in_folder(place(f), tree) || in_folder(place(f), over)) {
     if (!tree_done) each_source(tree, over, "", TRUE, index_path);
     tree_done = TRUE;
     return;
   }
   static char **done;
   static size_t ndone;
-  char *dir = str(f->path);
+  char *dir = str(place(f));
   for (int up = 0; up < 4; up++) {
     *strrchr(dir, '/') = 0;
     if (!*dir) break;
@@ -457,7 +495,7 @@ static void roots(File *f, File **res, int *n, int max) {
 
 /* f as a program of its own, or (into Adam's names) as C:/StartOS.HC. */
 static void compile(File *f, Bool start) {
-  const char *const base = f->stands_for ? f->stands_for->path : f->path;
+  const char *const base = place(f);
   const size_t n = strlen(base);
   const Bool prj = (n > 4 && !strcasecmp(base + n - 4, ".PRJ")) || (n > 6 && !strcasecmp(base + n - 6, ".PRJ.Z"));
   const Bool aot = !start && (opts.lint.aot || prj);

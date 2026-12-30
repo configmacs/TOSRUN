@@ -144,7 +144,7 @@ Game.HC:12:7: warning: 'old_x' is never used [TL317 unused-var]
 
 - **An error** is where the compiler would stop, or the program would surely fail. **A warning** is something that compiles, but is probably not meant. **A note** says what could not be checked.
 - **What it knows** is all that TempleOS has compiled when it is up, from `C:/StartOS.HC` on. It takes that from the TempleOS that comes with TOS, or from the one that the file is in, or from `--tree DIR`. With `--no-tree` it knows HolyC, but not the names of TempleOS: a name that the file does not define is then a note, and no error.
-- **A part of a program** is checked as such: if other files in its folder or above `#include` it, these are read first. Findings are shown for the files you name.
+- **A part of a program** is checked as such: if other files in its folder or above `#include` it, these are read first. Findings are shown for the files you name, and errors also for the files that these include: TempleOS would stop there.
 - **Text that `#exe {StreamPrint(...)}` makes** is checked if it can be told without running anything. If not, there is a note, and names that may come from there are no errors.
 - **Compiled ahead of time:** `.PRJ` files, and others with `--aot`, are checked as `Cmp()` would compile them: they know nothing of the running system but what they include.
 - **Rules** have a number and a name: `--disable unused-var` is `--disable TL317`. A few are off until you `--enable` them. `Option(OPTf_WARN_PAREN,ON);` in a source turns on that one, as in TempleOS.
@@ -193,6 +193,36 @@ They run the `tos` in the folder above them if there is one, or else that in `ex
 | `C-c C-v` | shows more or less of TempleOS's canvas, as `--view` does                  |
 
 The mode line says who gets the keys, and a click there changes it. The mouse works, too. Evil, God mode, Boon, Meow and Xah Fly Keys go along with these states if you use them.
+
+### Checking HolyC: `tos-lint`
+
+This runs [`tos lint`](#checking-holyc-files). To have each HolyC file checked as you type, put this in your init file:
+
+```elisp
+(require 'tos-lint)
+(add-hook 'find-file-hook #'tos-lint-flymake-maybe)
+```
+
+It is a [Flymake](https://www.gnu.org/software/emacs/manual/html_node/flymake/) backend, so Flymake's commands go to the findings and list them. The file need not be saved. Errors in files that it includes are listed, too. `M-x tos-lint-flymake-mode` turns it on and off in one buffer.
+
+| Command                       | What it checks                                                      |
+|-------------------------------|---------------------------------------------------------------------|
+| `tos-lint-file`               | the file of the buffer, or one that it asks for                     |
+| `tos-lint-directory`          | the HolyC files in a folder                                         |
+| `tos-lint-project`            | those of the project                                                |
+| `tos-lint-dired-marked-files` | those that are marked in Dired                                      |
+| `tos-lint-tree`               | a whole TempleOS: that of TOS, or one that `C-u` asks for           |
+
+These show what they find in a compilation buffer, where `RET` goes to a place. A file of TOS's own TempleOS, or a compressed one, opens as an expanded copy to read. Other keys there:
+
+| Key       | What it does                                                               |
+|-----------|----------------------------------------------------------------------------|
+| `e`       | explains the rule, with an example. A click on its name does it, too       |
+| `d`, `E`  | turn a rule off and on for this session; with `C-u` they can save it       |
+| `r`       | lists all rules, to turn them off and on, and to save that for you or for the project |
+| `s`, `g`  | show the summary; check again                                              |
+
+`tos-lint-set-tree` chooses another TempleOS to check against, and `tos-lint-toggle-aot`, `-werror` and `-quiet` are for the options of these names. For a project, the choices are kept in its `.dir-locals.el`. If something doesn't work, `M-x tos-lint-doctor` shows what is used and tries it.
 
 ## The full and the light TempleOS
 
@@ -283,7 +313,7 @@ The tests need Python 3.
 | Command                             | What it tests                                                 |
 |-------------------------------------|---------------------------------------------------------------|
 | `python3 tests/run.py -j 6`         | the HolyC tests: 135                                          |
-| `python3 tests/cli.py -j 6`         | command line, drives, instances, Emacs: 60                    |
+| `python3 tests/cli.py -j 6`         | command line, drives, instances, Emacs: 61                    |
 | `python3 tests/lint.py`             | `tos lint`: 15; a case for each rule is in `tests/lint`       |
 | `python3 tests/extract.py`          | `tos extract`: 12, one of them against TempleOS's `Sprite3()` |
 | `python3 tests/ossuite.py -j 8`     | TempleOS's own test suite: 155 steps                          |

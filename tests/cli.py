@@ -2386,6 +2386,11 @@ def test_emacs_run(b):
     lisp_tests(b, 'tos-run')
 
 
+def test_emacs_lint(b):
+    """lisp/tos-lint.el: checking files, folders and TempleOS, Flymake, rules and options, in Emacs without a display"""
+    lisp_tests(b, 'tos-lint')
+
+
 def test_emacs_compile(b):
     """the libraries in lisp/ compile without a warning, have the parts of an Emacs library, and load alone"""
     if not shutil.which('emacs'):
@@ -2412,7 +2417,7 @@ def test_emacs_compile(b):
             (unless (and (fboundp '%s) (autoloadp (symbol-function '%s))) (error "It isn't loaded by its command"))
             (load (expand-file-name "lisp/%s.elc") nil t)
             (unless (and (featurep '%s) (get '%s 'custom-group) (get '%s-program 'standard-value)) (error "Parts are missing")))"""
-                    % (lib, lib, lib, *[{'tos-run': 'tos-run'}[lib]] * 2, lib, lib, lib, lib))
+                    % (lib, lib, lib, *[{'tos-run': 'tos-run', 'tos-lint': 'tos-lint-file'}[lib]] * 2, lib, lib, lib, lib))
         said = [l for l in out.splitlines() if l.strip() and 'for loaddefs' not in l and not l.strip().startswith('GEN')]
         assert not said, '\n'.join(said)
 

@@ -19,6 +19,7 @@ typedef struct LintFile {
   char *name;             /* as findings name it */
   I64 dev, ino;           /* which file of the host it is */
   Bool wanted;            /* its findings are asked for */
+  Bool inside;            /* it is #included by such a file: its errors are told, as TempleOS would end there */
   Bool seen;              /* it was compiled */
   Bool cut;               /* something in it has no end: nothing more is said about it */
 } LintFile;

@@ -141,7 +141,7 @@ static I64 finding(LintPos at, int rule, const char *fmt, va_list ap) {
   const LintRule *r = lint_rule(rule);
   if (skipping) return -1;
   if (r->severity == LINT_ERROR) errors++;
-  if (!at.file || !at.file->wanted || at.file->cut) return -1;
+  if (!at.file || at.file->cut || !(at.file->wanted || (at.file->inside && r->severity == LINT_ERROR))) return -1;
   if (lint_nfinds == cap_finds) lint_finds = need_mem(realloc(lint_finds, (cap_finds = cap_finds ? 2 * cap_finds : 64) * sizeof *lint_finds));
   char msg[1024];
   vsnprintf(msg, sizeof msg, fmt, ap);
@@ -399,6 +399,8 @@ static void open_push(CLexFile *f, LintFile *file) {
   o->f = f;
   o->file = file;
   o->braces = braces;
+  file->inside = FALSE;
+  for (const Open *by = opened; by; by = by->next) file->inside |= by->file->wanted;
   opened = o;
   file->seen = TRUE;
 }

@@ -268,7 +268,11 @@ def test_includes():
         assert not d.lint('Lib/Types.HH') and not d.lint('Last.HC')
         assert rules_at(d.lint('Alone.HC')) == [(1, 'TL301')]
         assert {f[0] for f in d.lint('.')} == {'./Part.HC', './Alone.HC'} and lint.files == 6
-        assert {f[0] for f in d.lint('Run.HC')} == set(), 'only what was asked for is told'
+        # Of the files that it #includes only the errors are told: a program ends there.
+        assert {(f[0], f[3]) for f in d.lint('Run.HC', rc=1)} == {('Part.HC', 'error')} and lint.files == 1
+        assert not d.lint('Last.HC'), 'Part.HC is beside it, and not in it'
+        d.put('Part.HC', 'CThing thing;\nU0 Main()\n{\n  I64 unused;\n  goto gone;\n}\n')
+        assert rules_at(d.lint('Run.HC')) == [(5, 'TL406')], 'an error of the end of a function, and no warning'
         d.put('Gone.HC', '#include "Nothing"\n#include "~/Nothing"\n#include "Gone"\n#include "::/Kernel/KernelA.HH"\n')
         assert rules_at(d.lint('Gone.HC')) == [(1, 'TL204'), (2, 'TL205'), (3, 'TL211')]
         d.put('Drive.HC', '#include "Q:/X"\n#exe {Cd("Q:/");}\nasm {\n\tBINFILE "Q:/X";\n\tBINFILE "X";\n}\nI64 a=b;\n')
@@ -285,6 +289,33 @@ def test_copy():
         assert [f[0] for f in d.lint('.')] == [], 'a folder is checked without copies'
         d.put('.tos-lint~New.HC', ERROR)
         assert rules_at(d.lint('.tos-lint~New.HC')) == [(1, 'TL418')], 'NAME itself need not be there yet'
+        # The copy is in another folder, with a link to the file.  #includes work in both directions.
+        with Folder({'.tos-lint~Part.HC': 'I64 part=gone;\n', '.tos-lint~Run.HC': '#include "Part"\nI64 b=part+1;\nI64 c=what;\n'}) as far:
+            os.remove(d.name + '/.tos-lint~Part.HC')
+            for name in ('Part.HC', 'Run.HC', 'Later.HC'):
+                os.symlink(os.path.join(d.name, name), os.path.join(far.name, name))
+            assert rules_at(d.lint(far.name + '/.tos-lint~Part.HC')) == [(1, 'TL418')]
+            assert rules_at(d.lint(far.name + '/.tos-lint~Run.HC')) == [(3, 'TL418')]
+            far.put('.tos-lint~Part.HC', 'I64 other=1;\n')
+            assert [(f[0], f[1], f[5]) for f in d.lint(far.name + '/.tos-lint~Part.HC', 'Run.HC')] == [('Run.HC', 2, 'TL418')]
+            far.put('.tos-lint~Later.HC', '#include "Part"\nI64 b=part;\nI64 c=what;\n')
+            assert rules_at(d.lint(far.name + '/.tos-lint~Later.HC')) == [(3, 'TL418')], 'that is there only once it is saved'
+            far.put('.tos-lint~Later.HC', '#include "Later2"\nI64 c=what;\n')
+            assert rules_at(d.lint(far.name + '/.tos-lint~Later.HC')) == [(1, 'TL204'), (2, 'TL418')]
+        # In a compressed file, and in a TempleOS.
+        big = b'I64 big=1;\n' * 40
+        os.makedirs(d.name + '/T/Kernel')
+        os.makedirs(d.name + '/T/Home')
+        d.put('T/Kernel/KernelA.HH', '')
+        d.put('T/StartOS.HC', 'I64i union I64 {U8i u8[8];};\nI64 in_the_tree=1;\n')
+        with open(d.name + '/T/Home/Big.HC.Z', 'wb') as f:
+            f.write(compress(big))
+        d.put('T/Home/Main.HC', '#include "Big"\nI64 m=big+in_the_tree;\n')
+        with Folder({'.tos-lint~Big.HC': 'I64 large=in_the_tree;\nI64 x=what;\n'}) as far:
+            os.symlink(d.name + '/T/Home/Big.HC.Z', far.name + '/Big.HC')
+            assert rules_at(d.lint(far.name + '/.tos-lint~Big.HC')) == [(2, 'TL418')]
+            assert [(f[0], f[1], f[5]) for f in d.lint(far.name + '/.tos-lint~Big.HC', 'T/Home/Main.HC') if f[0] == 'T/Home/Main.HC'] == [
+                ('T/Home/Main.HC', 2, 'TL418')]
 
 
 def test_trees():
