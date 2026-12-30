@@ -7,6 +7,7 @@
 #define HOST_H
 #include "../tos.h"
 #include <pthread.h>
+#include <setjmp.h>
 
 /* Written down like those of spin_lock_bit(). */
 static inline void mu_lock(pthread_mutex_t *m) {
@@ -47,6 +48,7 @@ char *scrn_text(void);                             /* the text in view, as UTF-8
 extern U8 vga_mem[GR_WIDTH * GR_HEIGHT];
 extern U32 vga_gen;                                /* changes with the picture or the palette */
 extern U32 vga_frames;                             /* counts the window manager's frames */
+extern const U32 pal_std[16];                      /* the standard colors, 0x00RRGGBB */
 typedef struct HostFrame {
   U8 *px;                                          /* v.w bytes per row, each a color 0-15 */
   size_t cap;
@@ -64,9 +66,11 @@ void vga_raw_all(const U8 *bits1);
 void HostScrnUpdate(U8 *src, Bool flush);          /* a frame from the window manager */
 void HostScrnUpdatePlanar(U8 *planes, Bool flush); /* a zoomed one: four bit planes */
 Bool scrn_get(HostFrame *f);
-Bool scrn_png(const HostFrame *f, int level, void (*out)(void *arg, const U8 *p, size_t n), void *arg);
 char *scrn_png_mem(const HostFrame *f, int level, size_t *n);
 Bool HostScrnShot(U8 *filename);                   /* PNG of the picture */
+
+/* image.c */
+Bool png_make(const U8 *px, I64 w, I64 h, const U32 pal[16], Bool see_through, int level, void (*out)(void *arg, const U8 *p, size_t n), void *arg);
 
 /* video.c: the window */
 extern Bool host_headless;                         /* no window at the start */
@@ -170,19 +174,31 @@ void background_ready(void);
 void background_log_cut(void);
 int client_main(void);
 
+/* extract.c: tos extract; Draw is how it draws a picture */
+typedef struct Draw {
+  const char *format, *label;      /* format: NULL for a PNG, or a GIF if there are more frames */
+  int scale, bg, color, label_color, margin, frames, delay, dither, max_size;           /* bg: a color or TRANSPARENT */
+  Bool label_from_start, grid, header;
+  F64 time, rates[3];              /* rates: the turns about Z, Y and X */
+  I64 max_work;
+} Draw;
+int extract_main(void);
+
 /* opts.c: the command line; help.c: the text of tos help for each command */
-enum { CMD_RUN, CMD_BUILD, CMD_START, CMD_SEND, CMD_LIST, CMD_STOP, CMD_INSTALL, CMD_RESET, CMD_PATCHES, CMD_HELP, CMD_NUM };
+enum {
+  CMD_RUN, CMD_BUILD, CMD_START, CMD_SEND, CMD_LIST, CMD_STOP, CMD_EXTRACT, CMD_INSTALL, CMD_RESET, CMD_PATCHES, CMD_HELP, CMD_NUM
+};
 extern const char *const cmd_help[CMD_NUM];
 enum { STEP_TYPE, STEP_WAIT, STEP_SHOT, STEP_SCREEN, STEP_READ, STEP_VIEW, STEP_WINDOW, STEP_SHOW, STEP_HIDE, STEP_FRONT };
 typedef struct Step { int kind; const char *str; double num; HostView view; } Step;
 typedef struct Opts {
   int cmd, nwords;
-  const char **words;              /* its arguments, but for programs: the IDs, the folder */
+  const char **words;              /* its arguments, but for programs: the IDs, the folder, what to extract */
   char *root;                      /* the folder with C:, which need not be there yet; NULL: none */
   char *drives[26];                /* the host folder of each drive, or NULL */
   char boot;                       /* the drive to boot from */
   I64 b_blks;                      /* the size of B: */
-  Bool light, dump, background, no_embed, cpus_given, window_given;
+  Bool light, dump, background, no_embed, cpus_given, window_given, many;
   const char *exit_shot, *id, *output;
   const char *rebooted;            /* the ID that this process had before Reboot(), or ""; NULL: it is new */
   double quit;
@@ -191,10 +207,13 @@ typedef struct Opts {
   char *mounts[26];                /* tos send: for the next free drives there */
   Step steps[256];
   Prog progs[256];
+  Draw draw;
 } Opts;
 extern Opts opts;
 #define B_BLKS 0x20000             /* 64 MB, as TempleOS's installer has it */
 void opts_parse(int argc, char **argv);
+void opts_request(int n, char **words);
+char *stdin_get(size_t *_n);
 int host_out(int status);
 
 /* link.c: the program that was compiled last, as an executable */
@@ -216,6 +235,9 @@ extern volatile Bool steps_over;
 
 /* install.c: TempleOS's files in a host folder, and patches */
 __attribute__((noreturn, format(printf, 1, 2))) void host_die(const char *fmt, ...);
+extern int host_failed;            /* the exit status of host_die() */
+extern jmp_buf *host_die_to;       /* or where it goes instead, with what it had to say in host_die_why */
+extern char host_die_why[1000];
 char *host_data_dir(const char *name);
 char *host_user_dir(void);
 U8 *host_file_get(const char *path, I64 *_size);

@@ -219,6 +219,7 @@ int main(int argc, char **argv) {
     case CMD_SEND:
     case CMD_LIST:
     case CMD_STOP: return host_out(client_main());
+    case CMD_EXTRACT: return extract_main();
     case CMD_INSTALL:
     case CMD_RESET: install_main(); return 0;
     case CMD_PATCHES: patches_list(); return host_out(0);

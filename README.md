@@ -13,6 +13,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 - **Your files:** Linux folders are drives, beside RAM disks and TempleOS's `.ISO.C` files.
 - **All CPUs:** each TempleOS CPU is a thread.
 - **For scripts:** run without a window, type keys, take screenshots, and control a TOS in the background.
+- **Its pictures:** `tos extract` makes PNGs and GIFs of the sprites in TempleOS's documents and sources.
 
 ## Contents
 
@@ -20,6 +21,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 - [Build](#build)
 - [Usage](#usage)
 - [Drives](#drives)
+- [Sprites and pictures](#sprites-and-pictures)
 - [The full and the light TempleOS](#the-full-and-the-light-templeos)
 - [Patches](#patches)
 - [Compatibility](#compatibility)
@@ -72,6 +74,7 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 | `send`    | sends code, files, keys and other steps to one that runs              |
 | `list`    | shows those that run                                                  |
 | `stop`    | ends them                                                             |
+| `extract` | gets [sprites, pictures](#sprites-and-pictures) and other data out of files |
 | `install` | installs TempleOS in a folder, or as C: if there is none              |
 | `reset`   | installs C: again and keeps the old one                               |
 | `patches` | lists the [patches](#patches)                                         |
@@ -119,6 +122,23 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 - B: is empty after `Reboot`. In TempleOS it often still has its files.
 - What can't be a disk ends in an error or in the exception 'Drv', where TempleOS goes on with it: an address without memory, a boot block that says the disk is larger than it is, a broken directory.
 - When there is no room for a larger directory or for a new file's entry, nothing changes. In TempleOS the disk is damaged then.
+
+## Sprites and pictures
+
+A document or a source of TempleOS can have sprites. They are in *bins*, which follow the text after a zero byte, and `$SP,"<1>",BI=1$` in the text shows bin 1. `tos extract` gets them out of a file. It starts no TempleOS and changes nothing in the file.
+
+```sh
+tos extract list Doc.DD.Z                     # the bins in it, as Lisp data
+tos extract sprite Doc.DD.Z 3 -o 3.png        # draw bin 3
+tos extract all --scale 2 Doc.DD.Z pictures   # draw all: pictures/Doc.DD.Z-3.png ...
+tos extract gr Picture.GR -o picture.png      # draw a .GR file
+tos extract expand Doc.DD.Z                   # the file itself, expanded
+```
+
+- **It draws what TempleOS draws,** pixel for pixel: `tests/extract.py` compares it with `Sprite3()`. Only the shades of a mesh are another pattern. They are random in TempleOS, and here with `--dither random`.
+- **A mesh** spins, as in a document, so its picture is a GIF. `--format png` makes a picture of one moment, `--time`. A GIF of more than 16 million pixels gets fewer frames.
+- **Exit status:** 0, or 1 if there is nothing to draw, or 2 after an error.
+- **For other programs:** `--header` writes a line of Lisp data before the picture, `batch` draws many pictures in one run, and `expand --many` expands many files. How they are asked for is at the head of `source/host/extract.c`.
 
 ## The full and the light TempleOS
 
@@ -210,6 +230,7 @@ The tests need Python 3.
 |-------------------------------------|---------------------------------------------------------------|
 | `python3 tests/run.py -j 6`         | the HolyC tests: 132                                          |
 | `python3 tests/cli.py -j 6`         | command line, drives, instances: 58                           |
+| `python3 tests/extract.py`          | `tos extract`: 12, one of them against TempleOS's `Sprite3()` |
 | `python3 tests/ossuite.py -j 8`     | TempleOS's own test suite: 155 steps                          |
 | `python3 tests/demos.py -j 8 -s 3`  | every demo, game and app: 163 programs                        |
 | `python3 tests/nomem.py -j 8`       | each memory allocation fails once: 42 operations              |
@@ -221,7 +242,7 @@ The tests need Python 3.
 All of them passed on 29 December 2026. Each says at its head how to use it.
 
 - **Drives.** The tests put their drives in `$TMPDIR` or `/tmp`, the last three in `build/`, and leave your C: alone. They need 300 MB. If they can't install TempleOS, `/tmp` is full: set `TMPDIR` to a folder with more room.
-- **Time.** `run.py` and `cli.py` side by side take 40 s, `ossuite.py` 45 s, `nomem.py` 90 s, `demos.py` 1 to 2 minutes, `chaos.py` 35 s and `aot.py` 3 s. Run `demos.py` alone: beside others its programs run out of time.
+- **Time.** `run.py` and `cli.py` side by side take 40 s, `extract.py` 15 s, `ossuite.py` 45 s, `nomem.py` 90 s, `demos.py` 1 to 2 minutes, `chaos.py` 35 s and `aot.py` 3 s. Run `demos.py` alone: beside others its programs run out of time.
 - **Memory.** With little free memory, tests fail for no fault of TOS. Use a smaller `-j`.
 - **One test:** `tests/run.py -v tests/X.HC`, or `tests/cli.py -v NAME`. The head of `tests/run.py` explains the `//` lines at the start of a test.
 - **TempleOS itself.** `tests/qemu.py FILE.HC` runs a program there, in QEMU. It needs a disk image with TempleOS, whose name you give with `-i` or in the variable `TEMPLEOS_IMG`. With `-i`, `tests/aot.py` compares with that TempleOS, and starts the CD that `DoDistro` made in TOS.
@@ -236,7 +257,7 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 |----------------------------|------------------------------------------------------------------|
 | `source/hc`                | the HolyC compiler                                               |
 | `source/kernel`            | TempleOS's kernel in C                                           |
-| `source/host`              | the Linux side: options, installing, window, sound, `tos build`  |
+| `source/host`              | the Linux side: options, installing, window, sound, `tos build`, `tos extract` |
 | `source/rt`                | the runtime in programs of `tos build`, with a small libc        |
 | `source/gen`               | made by `tools/hh2c.py` and `tools/font2c.py`; don't edit it     |
 | `disk/lite`, `disk/full`   | TempleOS's files, byte for byte; don't edit them                 |
@@ -247,7 +268,7 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 
 - **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tos build`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles).
 - **Kernel:** `mem.c` (heaps, and the memory of RAM disks), `sched.c` (tasks, stacks), `irq.c` (interrupts, by signals), `except.c`, `crash.c` (faults), `kdbg.c` (debugger), `mend.c` and `left.c` (damaged tasks, and what ended ones leave), `file.c` (drives and files; most drives are Linux folders), `redsea.c` (RAM disks, drives in a file, and CDs), `compress.c`, `print.c`, `uasm.c`, `vgamem.c`, `arch.S`.
-- **Host:** `opts.c` (the command line: each option with the commands that take it) and `help.c` (its texts), `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tos build`), `remote.c` (`tos start`, `send`, `list` and `stop`).
+- **Host:** `opts.c` (the command line: each option with the commands that take it) and `help.c` (its texts), `install.c` (makes C: and other drives, patches; `built_in[]` has the small patches made in C), `video.c` and `vga.c` (window, screen), `sound.c`, `link.c` (`tos build`), `remote.c` (`tos start`, `send`, `list` and `stop`), `extract.c` (`tos extract`) with `sprite.c` (what a sprite is made of), `draw.c` (TempleOS's drawing functions in C) and `image.c` (PNG, GIF, `.GR`).
 - **Runtime:** most of `kernel/` and `hc/` is compiled a second time for it, with `-DTOS_RT`.
 
 Each TempleOS CPU is a thread, and its tasks take turns when they yield. Windows, documents and graphics are TempleOS's own HolyC code, compiled at each start by TOS's compiler, so a compiler bug shows in the system itself.

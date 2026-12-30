@@ -28,14 +28,23 @@
 #include <time.h>
 #include <unistd.h>
 
+int host_failed = 1;
+jmp_buf *host_die_to;
+char host_die_why[1000];
+
 void host_die(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
+  if (host_die_to) {
+    vsnprintf(host_die_why, sizeof host_die_why, fmt, ap);
+    va_end(ap);
+    longjmp(*host_die_to, 1);
+  }
   fputs("tos: ", stderr);
   vfprintf(stderr, fmt, ap);
   fputc('\n', stderr);
   va_end(ap);
-  exit(1);
+  exit(host_failed);
 }
 
 void *host_need(void *p) {

@@ -9,37 +9,43 @@
 #include "host.h"
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-Opts opts = {.boot = 'C', .b_blks = B_BLKS};
+#define DRAW_START {.scale = 1, .bg = TRANSPARENT, .label_color = LTGREEN, .time = 0.35, .rates = {3, 2, 1}, .max_size = 2048, .max_work = 128 << 20}
+Opts opts = {.boot = 'C', .b_blks = B_BLKS, .draw = DRAW_START};
 
 static const char *const cmd_names[CMD_NUM] = {
-    [CMD_RUN] = "run",         [CMD_BUILD] = "build", [CMD_START] = "start",     [CMD_SEND] = "send", [CMD_LIST] = "list", [CMD_STOP] = "stop",
-    [CMD_INSTALL] = "install", [CMD_RESET] = "reset", [CMD_PATCHES] = "patches", [CMD_HELP] = "help"};
+    [CMD_RUN] = "run",         [CMD_BUILD] = "build",     [CMD_START] = "start", [CMD_SEND] = "send",       [CMD_LIST] = "list", [CMD_STOP] = "stop",
+    [CMD_EXTRACT] = "extract", [CMD_INSTALL] = "install", [CMD_RESET] = "reset", [CMD_PATCHES] = "patches", [CMD_HELP] = "help"};
 
 enum {
   O_CODE, O_OUTPUT, O_EMBED, O_NO_EMBED, O_MOUNT, O_BOOT, O_B_SIZE, O_ROOT, O_LIGHT, O_NO_PATCH, O_PATCH, O_SKIP_PATCH, O_VIEW, O_WINDOW,
   O_SCALE, O_HEADLESS, O_EMACS, O_WAV, O_TYPE, O_WAIT, O_SHOT, O_SCREEN, O_READ, O_SHOW, O_HIDE, O_ID, O_CPUS, O_QUIT, O_TEE, O_DUMP,
-  O_VERBOSE, O_HELP, O_VERSION
+  O_VERBOSE, O_FORMAT, O_BG, O_COLOR, O_LABEL, O_LABEL_COLOR, O_LABEL_START, O_GRID, O_MARGIN, O_FRAMES, O_DELAY, O_TIME, O_RATES,
+  O_DITHER, O_HEADER, O_MAX_SIZE, O_MAX_WORK, O_MANY, O_HELP, O_VERSION
 };
 
 #define RUN (1 << CMD_RUN)
 #define BUILD (1 << CMD_BUILD)
 #define START (1 << CMD_START)
 #define SEND (1 << CMD_SEND)
+#define EXTRACT (1 << CMD_EXTRACT)
 #define SETUP (1 << CMD_INSTALL | 1 << CMD_RESET)
 #define ALL ((1 << CMD_NUM) - 1)
 #define ONCE (1 << CMD_NUM)        /* not done again after Reboot() */
+#define DRAWS (EXTRACT | 2 << CMD_NUM)                                  /* about a picture that tos extract draws */
 
 static const struct Opt {
   int id;
   char ch;                         /* its one-letter form, or 0 */
-  const char *name, *val;          /* val: what its value is called, or NULL if it has none */
+  const char *name, *val;          /* name: NULL if it has only that; val: what its value is called, or NULL if it has none */
   int cmds;                        /* the commands that take it */
 } table[] = {
     {O_CODE, 'e', "exec", "CODE", RUN | BUILD | START | SEND},
     {O_OUTPUT, 'o', "output", "PROG", BUILD},
+    {O_OUTPUT, 'o', NULL, "FILE", EXTRACT},
     {O_EMBED, 0, "embed", "FILE", BUILD},
     {O_NO_EMBED, 0, "no-embed", NULL, BUILD},
     {O_MOUNT, 'm', "mount", "DIR", RUN | BUILD | START | SEND},
@@ -69,15 +75,36 @@ static const struct Opt {
     {O_TEE, 0, "tee", NULL, RUN | START},
     {O_DUMP, 0, "dump", NULL, RUN | START},
     {O_VERBOSE, 'v', "verbose", NULL, RUN | BUILD | START | SEND},
+    {O_FORMAT, 0, "format", "KIND", DRAWS},
+    {O_SCALE, 0, "scale", "N", DRAWS},
+    {O_BG, 0, "bg", "COLOR", DRAWS},
+    {O_COLOR, 0, "color", "COLOR", DRAWS},
+    {O_LABEL, 0, "label", "TEXT", DRAWS},
+    {O_LABEL_COLOR, 0, "label-color", "C", DRAWS},
+    {O_LABEL_START, 0, "label-from-start", NULL, DRAWS},
+    {O_GRID, 0, "grid", NULL, DRAWS},
+    {O_MARGIN, 0, "margin", "N", DRAWS},
+    {O_FRAMES, 0, "frames", "N", DRAWS},
+    {O_DELAY, 0, "delay", "CS", DRAWS},
+    {O_TIME, 0, "time", "T", DRAWS},
+    {O_RATES, 0, "rates", "Z,Y,X", DRAWS},
+    {O_DITHER, 0, "dither", "KIND", DRAWS},
+    {O_HEADER, 0, "header", NULL, DRAWS},
+    {O_MAX_SIZE, 0, "max-size", "N", DRAWS},
+    {O_MAX_WORK, 0, "max-work", "N", DRAWS},
+    {O_MANY, 0, "many", NULL, EXTRACT},
     {O_HELP, 'h', "help", NULL, ALL},
     {O_VERSION, 0, "version", NULL, ALL},
 };
 
-/* The status to end with: 1, too, if stdout didn't take all that was printed. */
+static Bool in_request;           /* these are words of a request, not of the command line */
+static const char *draws;         /* an option about a picture that was given */
+
+/* The status to end with: that of an error if stdout didn't take all that was printed. */
 int host_out(int status) {
   if (!fflush(stdout) && !ferror(stdout)) return status;
   fputs("tos: can't write to stdout\n", stderr);
-  return 1;
+  return host_failed;
 }
 
 /* What is wrong, and how the command goes. */
@@ -93,13 +120,14 @@ static const struct Opt *opt_find(const char *a, const char **_v) {
   const int n = (int)(full ? strcspn(a, "=") : strlen(a));
   int cmds = 0;
   for (const struct Opt *o = table; o < table + ARRAY_LEN(table); o++) {
-    if (full ? (int)strlen(o->name) != n - 2 || strncmp(o->name, a + 2, n - 2) : n != 2 || o->ch != a[1]) continue;
-    if (o->cmds >> opts.cmd & 1) {
+    if (full ? !o->name || (int)strlen(o->name) != n - 2 || strncmp(o->name, a + 2, n - 2) : n != 2 || o->ch != a[1]) continue;
+    if (o->cmds >> opts.cmd & 1 && (!in_request || o->cmds & DRAWS & ~ALL)) {
       *_v = a[n] ? a + n + 1 : NULL;
       return o;
     }
     cmds |= o->cmds & ALL;
   }
+  if (in_request && cmds & EXTRACT) host_die("a request takes no %.*s", n, a);
   if (!cmds) host_die("no option %.*s; tos help%s%s shows them", n, a, opts.cmd == CMD_HELP ? "" : " ", opts.cmd == CMD_HELP ? "" : cmd_names[opts.cmd]);
   char list[200] = "";
   for (int c = 0; c < CMD_NUM; c++)
@@ -116,6 +144,32 @@ static double number(const struct Opt *o, const char *v, double lo, double hi) {
   double d = strtod(v, &e);
   if (e == v || *e || !(d >= lo && d <= hi)) host_die("--%s %s: not a number from %g to %g", o->name, v, lo, hi);
   return d;
+}
+
+static int whole(const struct Opt *o, const char *v, int lo, int hi) {
+  char *e;
+  errno = 0;
+  const long n = strtol(v, &e, 10);
+  if (e == v || *e || errno || n < lo || n > hi) host_die("--%s %s: not a whole number from %d to %d", o->name, v, lo, hi);
+  return (int)n;
+}
+
+/* One of the words in list, which has a blank after each: its number. */
+static int word_of(const struct Opt *o, const char *v, const char *list) {
+  const size_t len = strlen(v);
+  int n = 0;
+  for (const char *p = list; *p; p = strchr(p, ' ') + 1, n++)
+    if (strcspn(p, " ") == len && !strncasecmp(p, v, len)) return n;
+  host_die("--%s %s: it takes one of %.*s", o->name, v, (int)strlen(list) - 1, list);
+}
+
+#define COLORS "BLACK BLUE GREEN CYAN RED PURPLE BROWN LTGRAY DKGRAY LTBLUE LTGREEN LTCYAN LTRED LTPURPLE YELLOW WHITE "
+
+/* By name or number; or with none, no color at all. */
+static int color(const struct Opt *o, const char *v, Bool none) {
+  if (*v >= '0' && *v <= '9') return whole(o, v, 0, 15);
+  const int c = word_of(o, v, none ? COLORS "TRANSPARENT " : COLORS);
+  return c < 16 ? c : TRANSPARENT;
 }
 
 /* "X,Y,W,H" */
@@ -143,16 +197,17 @@ static void step(int kind, const char *str, double num) {
   opts.steps[opts.nsteps++] = (Step){.kind = kind, .str = str, .num = num};
 }
 
-static char *read_stdin(void) {
-  size_t n = 0, cap = 0;
+/* All that comes on stdin, and a zero byte. */
+char *stdin_get(size_t *_n) {
+  size_t n = 0, cap = 0, got;
   char *s = NULL;
-  for (;;) {
+  do {
     if (n + 4096 > cap && !(s = realloc(s, cap = 2 * cap + 8192))) host_die("too much text on stdin");
-    size_t got = fread(s + n, 1, 4095, stdin);
-    if (!got) break;
-    n += got;
-  }
+    n += got = fread(s + n, 1, 4095, stdin);
+  } while (got);
+  if (ferror(stdin)) host_die("can't read stdin: %s", strerror(errno));
   s[n] = 0;
+  if (_n) *_n = n;
   return s;
 }
 
@@ -230,8 +285,39 @@ static void steps_first(void) {
   memmove(opts.steps, opts.steps + n, opts.nsteps * sizeof *opts.steps);
 }
 
+static void check_frames(void) {
+  const Draw *const d = &opts.draw;
+  if (d->frames > 1 && d->format && !strcmp(d->format, "png")) host_die("a PNG has one frame, not %d; --format gif has as many", d->frames);
+}
+
+/* tos extract WHAT: is there such a one, and does it get what it takes? */
+static void check_extract(void) {
+  static const struct What { const char *name, *args; int min, max; Bool draws; } whats[] = {
+      {"list", " FILE", 1, 1, FALSE}, {"sprite", " FILE [NUM]", 1, 2, TRUE}, {"gr", " FILE", 1, 1, TRUE},          {"all", " FILE DIR", 2, 2, TRUE},
+      {"batch", "", 0, 0, FALSE},     {"raw", " FILE NUM", 2, 2, FALSE},     {"expand", " FILE", 1, 1, FALSE},     {"expand", " --many", 0, 0, FALSE}};
+  const struct What *w = whats, *const end = whats + ARRAY_LEN(whats);
+  const int n = opts.nwords - 1;
+  if (n < 0) usage_die("WHAT is missing");
+  while (w < end && strcmp(w->name, opts.words[0])) w++;
+  if (w == end) host_die("there is no tos extract %s; tos help extract shows what there is", opts.words[0]);
+  if (opts.many) {
+    if (strcmp(w->name, "expand")) host_die("--many belongs to tos extract expand");
+    w++;
+  }
+  if (opts.output && !draws) draws = "-o";
+  if (draws && !w->draws) host_die("%s is for a picture: tos extract sprite, gr and all", draws);
+  if (opts.output && !strcmp(w->name, "all")) host_die("tos extract all writes to a folder, not to -o %s", opts.output);
+  if (n < w->min || n > w->max)
+    host_die("%s; usage: tos extract %s%s", n < w->min ? "an argument is missing" : "one argument too many", w->name, w->args);
+  check_frames();
+}
+
 /* Is the command line complete, and nothing too much? */
 static void check(void) {
+  if (opts.cmd == CMD_EXTRACT) {
+    check_extract();
+    return;
+  }
   const int max = opts.cmd == CMD_STOP ? INT_MAX : opts.cmd == CMD_SEND || opts.cmd == CMD_INSTALL || opts.cmd == CMD_HELP ? 1 : 0;
   if (opts.nwords > max) {
     char why[200];
@@ -266,7 +352,7 @@ static void check(void) {
 }
 
 static char **arg_v;
-static enum { ARG_KEEP, ARG_ONCE, ARG_PROG } *arg_kind;
+static enum ArgKind { ARG_KEEP, ARG_ONCE, ARG_PROG } *arg_kind;
 
 /* The arguments to start over with, after the command: without those done
  * once, and maybe without the programs. */
@@ -280,8 +366,10 @@ char **reboot_args(Bool progs) {
 }
 
 static void option(const struct Opt *o, const char *v) {
+  static const char *const kinds[] = {"png", "gif", "txt"};
+  Draw *const d = &opts.draw;
   switch (o->id) {
-    case O_CODE: program(strcmp(v, "-") ? v : read_stdin(), TRUE); break;
+    case O_CODE: program(strcmp(v, "-") ? v : stdin_get(NULL), TRUE); break;
     case O_OUTPUT: opts.output = v; break;
     case O_EMBED:
       if (opts.nembeds == ARRAY_LEN(opts.embeds)) host_die("--embed %s: too many; use a folder", v);
@@ -309,7 +397,11 @@ static void option(const struct Opt *o, const char *v) {
       opts.steps[opts.nsteps - 1].view = rect(o, v, 32767);
       break;
     case O_SCALE:
-      host_scale = (I64)number(o, v, 1, 16);
+      if (opts.cmd == CMD_EXTRACT) {
+        d->scale = whole(o, v, 1, 64);
+        break;
+      }
+      host_scale = whole(o, v, 1, 16);
       opts.window_given = TRUE;
       break;
     case O_HEADLESS: host_headless = TRUE; break;
@@ -328,7 +420,7 @@ static void option(const struct Opt *o, const char *v) {
       break;
     }
     case O_WAV: snd_wav_filename = (U8 *)v; break;
-    case O_TYPE: step(STEP_TYPE, strcmp(v, "-") ? v : read_stdin(), 0); break;
+    case O_TYPE: step(STEP_TYPE, strcmp(v, "-") ? v : stdin_get(NULL), 0); break;
     case O_WAIT: step(STEP_WAIT, NULL, number(o, v, 0, 1e6)); break;
     case O_SHOT: step(STEP_SHOT, v, 0); break;
     case O_SCREEN: step(STEP_SCREEN, NULL, 0); break;
@@ -340,13 +432,35 @@ static void option(const struct Opt *o, const char *v) {
       opts.id = v;
       break;
     case O_CPUS:
-      opts.cpus = (int)number(o, v, 1, MP_PROCESSORS_NUM);
+      opts.cpus = whole(o, v, 1, MP_PROCESSORS_NUM);
       opts.cpus_given = TRUE;
       break;
     case O_QUIT: opts.quit = number(o, v, 0.001, 1e9); break;
     case O_TEE: tos_tee = TRUE; break;
     case O_DUMP: opts.dump = TRUE; break;
     case O_VERBOSE: tos_verbose++; break;
+    case O_FORMAT: d->format = kinds[word_of(o, v, "png gif txt ")]; break;
+    case O_BG: d->bg = color(o, v, TRUE); break;
+    case O_COLOR: d->color = color(o, v, FALSE); break;
+    case O_LABEL: d->label = v; break;
+    case O_LABEL_COLOR: d->label_color = color(o, v, FALSE); break;
+    case O_LABEL_START: d->label_from_start = TRUE; break;
+    case O_GRID: d->grid = TRUE; break;
+    case O_MARGIN: d->margin = whole(o, v, 0, 1024); break;
+    case O_FRAMES: d->frames = whole(o, v, 1, 1000); break;
+    case O_DELAY: d->delay = whole(o, v, 1, 10000); break;
+    case O_TIME: d->time = number(o, v, -1e9, 1e9); break;
+    case O_RATES: {
+      F64 *const r = d->rates;
+      int used = 0;
+      if (sscanf(v, "%lf,%lf,%lf%n", r, r + 1, r + 2, &used) != 3 || v[used] || !isfinite(r[0] + r[1] + r[2])) host_die("--rates %s: it takes Z,Y,X", v);
+      break;
+    }
+    case O_DITHER: d->dither = word_of(o, v, "ordered random none "); break;
+    case O_HEADER: d->header = TRUE; break;
+    case O_MAX_SIZE: d->max_size = whole(o, v, 8, 65536); break;
+    case O_MAX_WORK: d->max_work = (I64)whole(o, v, 1, 2000) << 20; break;
+    case O_MANY: opts.many = TRUE; break;
   }
 }
 
@@ -370,35 +484,15 @@ static void word(const char *s, Bool named) {
   if (!(1 << opts.cmd & (RUN | BUILD | START | SEND)) || (opts.cmd == CMD_SEND && !opts.nwords))
     opts.words[opts.nwords++] = s;
   else if (!strcmp(s, "-"))
-    program(read_stdin(), TRUE);
+    program(stdin_get(NULL), TRUE);
   else if (!named && cmd_named(s) >= 0 && access(s, F_OK))
     host_die("no file %s; a command goes first: tos %s", s, s);
   else
     program(s, FALSE);
 }
 
-void opts_parse(int argc, char **argv) {
-  int i = 1;
-  struct stat st;
-  Bool named = FALSE;
-  arg_v = argv;
-  arg_kind = host_need(calloc(argc + 1, sizeof *arg_kind));
-  opts.words = host_need(calloc(argc + 1, sizeof *opts.words));
-  patches_select(NULL, FALSE);
-  if ((opts.rebooted = getenv("TOS_REBOOT"))) {
-    opts.rebooted = host_need(strdup(opts.rebooted));
-    unsetenv("TOS_REBOOT");
-  }
-  opts.cmd = CMD_RUN;
-  if (argc > 1 && argv[1][0] != '-') {
-    const int c = cmd_named(argv[1]);
-    if (c < 0 && stat(argv[1], &st)) host_die("no command or file %s", argv[1]);
-    if (c >= 0) {
-      opts.cmd = c;
-      named = TRUE;
-      arg_kind[i++] = ARG_ONCE;
-    }
-  }
+/* The options and the arguments of a command, from argv[i] on. */
+static void arguments(int argc, char **argv, int i, Bool named) {
   for (; i < argc; i++) {
     const char *a = argv[i], *v = NULL;
     if (!strcmp(a, "--")) {
@@ -422,6 +516,7 @@ void opts_parse(int argc, char **argv) {
       exit(host_out(0));
     }
     arg_kind[i] = o->id == O_CODE ? ARG_PROG : o->cmds & ONCE ? ARG_ONCE : ARG_KEEP;
+    if (o->cmds & DRAWS & ~ALL && !draws) draws = a;
     if (o->val && !v) {
       if (++i == argc) host_die("%s needs a value: %s", a, o->val);
       v = argv[i];
@@ -430,6 +525,47 @@ void opts_parse(int argc, char **argv) {
       host_die("--%s takes no value", o->name);
     option(o, v);
   }
+}
+
+/* A request of tos extract batch: how to draw, and in opts.words[0] what. */
+void opts_request(int n, char **words) {
+  static const char *w[256];
+  static enum ArgKind kinds[256];
+  if (n >= ARRAY_LEN(w)) host_die("too many words");
+  in_request = TRUE;
+  opts.draw = (Draw)DRAW_START;
+  opts.words = w;
+  opts.nwords = 0;
+  arg_kind = kinds;
+  arguments(n, words, 0, TRUE);
+  if (opts.nwords != 1 || (strcmp(w[0], "sprite") && strcmp(w[0], "gr"))) host_die("a request is for sprite or gr, and options");
+  check_frames();
+}
+
+void opts_parse(int argc, char **argv) {
+  int i = 1;
+  struct stat st;
+  Bool named = FALSE;
+  arg_v = argv;
+  arg_kind = host_need(calloc(argc + 1, sizeof *arg_kind));
+  opts.words = host_need(calloc(argc + 1, sizeof *opts.words));
+  patches_select(NULL, FALSE);
+  if ((opts.rebooted = getenv("TOS_REBOOT"))) {
+    opts.rebooted = host_need(strdup(opts.rebooted));
+    unsetenv("TOS_REBOOT");
+  }
+  opts.cmd = CMD_RUN;
+  if (argc > 1 && argv[1][0] != '-') {
+    const int c = cmd_named(argv[1]);
+    if (c < 0 && stat(argv[1], &st)) host_die("no command or file %s", argv[1]);
+    if (c >= 0) {
+      opts.cmd = c;
+      named = TRUE;
+      arg_kind[i++] = ARG_ONCE;
+      if (c == CMD_EXTRACT) host_failed = 2;   /* 1 is for: there is nothing to draw */
+    }
+  }
+  arguments(argc, argv, i, named);
   if (opts.cmd == CMD_HELP && opts.nwords < 2) help(opts.nwords ? opts.words[0] : NULL);
   check();
 }

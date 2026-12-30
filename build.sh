@@ -12,7 +12,7 @@ CFLAGS="-std=gnu11 -O2 -g -fno-omit-frame-pointer -fno-optimize-sibling-calls -f
  -Wno-missing-field-initializers -Wno-unused-function -Isource $(sdl2-config --cflags)"
 export CFLAGS
 SRCS="source/main.c $(ls source/kernel/*.c source/hc/*.c source/host/*.c) source/kernel/arch.S"
-HDRS="build.sh source/tos.h source/hc/hc.h source/hc/obj.h source/kernel/kernel.h source/kernel/gregs.h source/hc/prs_int.h source/hc/gen.h source/hc/emit.h source/gen/tos.h source/gen/fonts.h source/host/host.h source/host/link.h"   # build.sh: its flags
+HDRS="build.sh source/tos.h source/hc/hc.h source/hc/obj.h source/kernel/kernel.h source/kernel/gregs.h source/hc/prs_int.h source/hc/gen.h source/hc/emit.h source/gen/tos.h source/gen/fonts.h source/host/host.h source/host/draw.h source/host/link.h"   # build.sh: its flags
 # The same kernel again, for the programs tos build makes: see source/rt.
 RTFLAGS="-std=gnu11 -D_GNU_SOURCE -DTOS_RT -O2 -fno-omit-frame-pointer -fno-optimize-sibling-calls -ffunction-sections -fdata-sections -no-pie -fno-pie -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks \
  -fno-stack-protector -fno-asynchronous-unwind-tables -fcf-protection=none -U_FORTIFY_SOURCE -ftls-model=local-exec -fno-math-errno -Wall -Wextra \

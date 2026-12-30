@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from scratch import Drives, ROOT, TOS
 
 DRIVES = None
-COMMANDS = 'run build start send list stop install reset patches help'.split()
+COMMANDS = 'run build start send list stop extract install reset patches help'.split()
 
 
 class Box:
@@ -274,6 +274,9 @@ def help_options(b, cmd):
         names, val = re.fullmatch(r'((?:--?[\w-]+(?:, )?)+)(?: (\S+))?', left).groups()
         for n in names.split(', '):
             res[n] = val
+    if cmd == 'extract':
+        has(text, '\n  expand --many ')
+        res['--many'] = None
     if cmd == 'start':
         has(text, 'Also takes the options of run, but for ')
         less = re.findall(r'--\w+', text[text.index('but for'):text.index('ask\n')])
@@ -300,21 +303,23 @@ def test_help(b):
             assert b.tos(c, '--help')[0] == b.tos(c, '-h')[0] == text
             takes[c] = help_options(b, c)
             vals.update({n: v for n, v in takes[c].items() if v})
-    some = {'CODE': '1;', 'DIR': '.', 'L': 'D', 'SIZE': '1M', 'A,B': 'titanium', 'X,Y,W,H': '0,0,640,480', 'N': '2', 'SECS': '1'}
+    some = {'CODE': '1;', 'DIR': '.', 'L': 'D', 'SIZE': '1M', 'A,B': 'titanium', 'X,Y,W,H': '0,0,640,480', 'N': '2', 'SECS': '1',
+            'COLOR': 'RED', 'C': '3', 'CS': '5', 'T': '0.5', 'Z,Y,X': '1,2,3', '--format': 'gif', '--dither': 'none', '--max-size': '9'}
     where = {n: [c for c in COMMANDS if n in takes.get(c, ())] for c in takes for n in takes[c]}
-    assert len(where) > 35, where
+    assert len(where) > 50, where
     for c in COMMANDS:
+        rc = 2 if c == 'extract' else 1
         for n, cmds in where.items():
-            args = [c, n] + ([some.get(vals[n], 'x')] if n in vals else [])
+            args = [c, n] + ([some.get(n) or some.get(vals[n], 'x')] if n in vals else [])
             if c in cmds:                   # it is read, and then nothing is done
                 assert b.tos(*args, '--help')[0] == b.tos('help', c)[0], args
                 if n in vals and n[1] == '-':
                     b.tos(c, n + '=' + args[2], '--help')
-                    has(b.tos(c, n, rc=1)[1], '%s needs a value: ' % n)
+                    has(b.tos(c, n, rc=rc)[1], '%s needs a value: ' % n)
                 elif n not in vals and n[1] == '-':
-                    has(b.tos(c, n + '=1', rc=1)[1], '%s takes no value' % n)
+                    has(b.tos(c, n + '=1', rc=rc)[1], '%s takes no value' % n)
             else:
-                assert b.tos(*args, rc=1)[1] == 'tos: %s belongs to tos %s\n' % (n, ' and '.join(', '.join(cmds).rsplit(', ', 1))), args
+                assert b.tos(*args, rc=rc)[1] == 'tos: %s belongs to tos %s\n' % (n, ' and '.join(', '.join(cmds).rsplit(', ', 1))), args
     has(b.tos('help', 'nonsense', rc=1)[1], 'no command nonsense')
     assert re.fullmatch(r'tos \d\S* \(TempleOS 5\.03\)\n', b.tos('--version', root=False)[0])
 
@@ -358,6 +363,9 @@ def test_options(b):
                        (['--view', '40000,0,640,480'], 'X and Y go from'),
                        (['--view', '9223372036854775807,0,640,480'], 'X and Y go from'),
                        (['--quit', 'soon'], 'not a number'),
+                       (['--cpus', '1.5'], 'not a whole number from 1 to 128'),
+                       (['--cpus', '129'], 'not a whole number from 1 to 128'),
+                       (['--scale', '0'], 'not a whole number from 1 to 16'),
                        (['--headless=1'], 'takes no value'),
                        (['--mount', 'nowhere'], 'No such file'),
                        (['--mount', 'C:.'], 'the letters are D to L'),

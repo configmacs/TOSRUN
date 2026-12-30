@@ -24,12 +24,9 @@ static pthread_mutex_t scrn_lock = PTHREAD_MUTEX_INITIALIZER;     /* the three b
 static U8 *out_mem;                /* the last frame's outside: VIEW_MAX bytes per row */
 static HostView out_view;          /* the view it was drawn for */
 
-/* The standard palette (gr_palette_std) until TempleOS sets its own. */
-static const U8 std16[16][3] = {
-    {0x00, 0x00, 0x00}, {0x00, 0x00, 0xAA}, {0x00, 0xAA, 0x00}, {0x00, 0xAA, 0xAA},
-    {0xAA, 0x00, 0x00}, {0xAA, 0x00, 0xAA}, {0xAA, 0x55, 0x00}, {0xAA, 0xAA, 0xAA},
-    {0x55, 0x55, 0x55}, {0x55, 0x55, 0xFF}, {0x55, 0xFF, 0x55}, {0x55, 0xFF, 0xFF},
-    {0xFF, 0x55, 0x55}, {0xFF, 0x55, 0xFF}, {0xFF, 0xFF, 0x55}, {0xFF, 0xFF, 0xFF}};
+/* The standard palette (gr_palette_std), here until TempleOS sets its own. */
+const U32 pal_std[16] = {0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
+                         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF};
 
 void vga_init(void) {
   canvas_init();
@@ -38,7 +35,7 @@ void vga_init(void) {
   if (out_mem == MAP_FAILED) host_die("no memory for the screen");
   out_view = view_get();
   for (int i = 0; i < 16; i++)
-    for (int j = 0; j < 3; j++) dac[i][j] = std16[i][j] >> 2;
+    for (int j = 0; j < 3; j++) dac[i][j] = (U8)(pal_std[i] >> (16 - 8 * j)) >> 2;
   vga_gen++;
 }
 
@@ -222,47 +219,11 @@ void HostScrnUpdatePlanar(U8 *planes, Bool flush) {
   HostScrnUpdate(frame, flush);
 }
 
-/* ------------------------------------------------------------ PNG */
+/* ------------------------------------------------------------ the picture as a PNG */
 
 #ifndef TOS_RT                  /* a program makes its own: rt/shot.c */
-#include <png.h>
-
-typedef struct PngOut { void (*out)(void *arg, const U8 *p, size_t n); void *arg; } PngOut;
-
-static void png_out(png_structp png, png_bytep p, png_size_t n) {
-  PngOut *o = png_get_io_ptr(png);
-  o->out(o->arg, p, n);
-}
-
-static void png_out_flush(png_structp png) { (void)png; }
-
-/* The picture as a PNG with a 16-color palette; level is zlib's, 1 the
- * fastest. */
-Bool scrn_png(const HostFrame *f, int level, void (*out)(void *arg, const U8 *p, size_t n), void *arg) {
-  PngOut o = {out, arg};
-  png_color pc[16];
-  png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-  png_infop info = png ? png_create_info_struct(png) : NULL;
-  if (!info || setjmp(png_jmpbuf(png))) {
-    png_destroy_write_struct(&png, &info);
-    return FALSE;
-  }
-  for (int i = 0; i < 16; i++) {
-    pc[i].red = f->pal[i] >> 16;
-    pc[i].green = f->pal[i] >> 8;
-    pc[i].blue = f->pal[i];
-  }
-  png_set_write_fn(png, &o, png_out, png_out_flush);
-  png_set_compression_level(png, level);
-  png_set_IHDR(png, info, (png_uint_32)f->v.w, (png_uint_32)f->v.h, 4, PNG_COLOR_TYPE_PALETTE, PNG_INTERLACE_NONE,
-               PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
-  png_set_PLTE(png, info, pc, 16);
-  png_write_info(png, info);
-  png_set_packing(png);                /* rows are one byte per pixel; write 4 bits */
-  for (I64 y = 0; y < f->v.h; y++) png_write_row(png, f->px + y * f->v.w);
-  png_write_end(png, NULL);
-  png_destroy_write_struct(&png, &info);
-  return TRUE;
+static Bool scrn_png(const HostFrame *f, int level, void (*out)(void *arg, const U8 *p, size_t n), void *arg) {
+  return png_make(f->px, f->v.w, f->v.h, f->pal, FALSE, level, out, arg);
 }
 
 typedef struct MemBuf { char *b; size_t n, cap; Bool full; } MemBuf;
@@ -283,7 +244,8 @@ static void mem_out(void *arg, const U8 *p, size_t n) {
   m->n += n;
 }
 
-/* The same in memory, malloc'ed; NULL if there is not enough. */
+/* In memory, malloc'ed; NULL if there is not enough.  level: zlib's, 1 the
+ * fastest. */
 char *scrn_png_mem(const HostFrame *f, int level, size_t *_n) {
   MemBuf m = {0};
   if (!scrn_png(f, level, mem_out, &m) || m.full) {
