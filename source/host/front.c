@@ -2,9 +2,10 @@
  *
  * A front end shows TOS's screen and has a keyboard and a mouse for it.
  * It talks to TOS over a Unix socket: its own (--emacs-socket PATH: TOS
- * connects there, and ends when the connection does), or that of a TOS
- * that runs already, after an "attach" (remote.c).  Any number of them
- * can be there at once.
+ * connects there, and after Reboot() again), or that of a TOS that runs
+ * already, after an "attach" (remote.c).  Any number of them can be there
+ * at once.  A TOS of "tos run" ends when the front end of its --emacs-socket
+ * goes away; one in the background goes on.
  *
  * TOS to the front end: frames, each "F <length>\n" then <length> bytes
  * of PNG (the view, 640x480 pixels unless --view or a "v" says otherwise;

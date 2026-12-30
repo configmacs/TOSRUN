@@ -2,3 +2,4 @@
 /tos
 /tmp/
 __pycache__/
+*.elc

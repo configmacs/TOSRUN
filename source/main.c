@@ -236,8 +236,9 @@ int main(int argc, char **argv) {
   signals_init();
   vga_init();
   if (host_emacs_socket) {
-    const char *why = front_connect(host_emacs_socket, TRUE);
-    if (why) host_die("%s", why);
+    const char *why = front_connect(host_emacs_socket, !opts.background);
+    if (why && opts.background && opts.rebooted) host_log("tos: %s; running without it", why);   /* it left before */
+    else if (why) host_die("%s", why);
   } else if (!host_headless && video_possible()) {
     const char *why = video_show(NULL);
     if (why) host_log("tos: %s; running without it", why);

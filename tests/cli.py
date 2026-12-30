@@ -2342,14 +2342,79 @@ while (cnts.jiffies<t0+1700) {
     has(b.tos('list')[0], 'none')              # it goes on without
 
 
-def test_emacs(b):
-    """lisp/tos-run.el: who gets which key, in Emacs without a display"""
+def test_front_background(b):
+    """a TOS of tos start goes on when the front end of its --emacs-socket leaves, and reboots without it"""
+    srv = socket.socket(socket.AF_UNIX)
+    srv.bind(b.path('front'))
+    srv.listen()
+    srv.settimeout(10)
+    b.tos('start', '--id', 'n', '--emacs-socket', 'front')
+    f = Front(srv.accept()[0])
+    assert png_size(f.frame()) == (640, 480)
+    b.to('n', '-e', 'Reboot;', rc=None)
+    f = Front(srv.accept()[0])                               # that one, too, connects to it again
+    assert png_size(f.frame()) == (640, 480)
+    srv.close()
+    os.unlink(b.path('front'))
+    f.file.close()
+    f.sock.close()
+    time.sleep(0.3)
+    has(b.tos('list')[0], 'none')
+    b.to('n', '-e', 'Reboot;', rc=None)
+    time.sleep(0.5)
+    assert b.to('n', '-e', '"%d\\n",6*7;') == '42\n'
+
+
+def emacs(b, *args, secs=120):
+    """Run Emacs without a display, in the test's folder and with its C:."""
+    p = subprocess.run(['emacs', '-Q', '--batch'] + list(args), capture_output=True, text=True, timeout=secs, cwd=b.dir,
+                       stdin=subprocess.DEVNULL, env=dict(b.env, TOS_ROOT=b.args[1]))
+    assert p.returncode == 0, p.stdout + p.stderr
+    return p.stdout + p.stderr
+
+
+def lisp_tests(b, name):
     if not shutil.which('emacs'):
         return
-    p = subprocess.run(['emacs', '-Q', '--batch', '-l', os.path.join(ROOT, 'lisp', 'tos-run.el'),
-                        '-l', os.path.join(ROOT, 'tests', 'tos-run-tests.el'), '-f', 'ert-run-tests-batch-and-exit'],
-                       capture_output=True, text=True, timeout=60, cwd=b.dir, stdin=subprocess.DEVNULL)
-    assert p.returncode == 0, p.stderr
+    out = emacs(b, '-l', os.path.join(ROOT, 'lisp', name + '.el'), '-l', os.path.join(ROOT, 'tests', name + '-tests.el'),
+                '-f', 'ert-run-tests-batch-and-exit')
+    assert 'skipped' not in out, out
+
+
+def test_emacs_run(b):
+    """lisp/tos-run.el: who gets which key, starting, attaching and rebooting, in Emacs without a display"""
+    lisp_tests(b, 'tos-run')
+
+
+def test_emacs_compile(b):
+    """the libraries in lisp/ compile without a warning, have the parts of an Emacs library, and load alone"""
+    if not shutil.which('emacs'):
+        return
+    for name in sorted(os.listdir(os.path.join(ROOT, 'lisp'))):
+        if not name.endswith('.el'):
+            continue
+        os.makedirs(b.path('lisp'), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, 'lisp', name), b.path('lisp', name))
+        emacs(b, '--eval', '(setq byte-compile-error-on-warn t)', '-f', 'batch-byte-compile', b.path('lisp', name))
+        lib = name[:-3]
+        out = emacs(b, '--eval', """(progn
+            (require 'checkdoc) (require 'lisp-mnt) (require 'loaddefs-gen)
+            (checkdoc-file "lisp/%s.el")
+            (with-current-buffer (find-file-noselect "lisp/%s.el")
+              (dolist (part (list (lm-commentary) (lm-header "version") (lm-header "package-requires")
+                                  (lm-header "keywords") (lm-authors) (lm-code-start)))
+                (unless part (error "No %%S" part)))
+              (goto-char (point-min))
+              (unless (search-forward ";;;###autoload" nil t) (error "No autoloads"))
+              (unless (search-forward "(provide '%s)" nil t) (error "No provide")))
+            (loaddefs-generate "lisp" (expand-file-name "lisp/loaddefs.el"))
+            (load (expand-file-name "lisp/loaddefs.el") nil t)
+            (unless (and (fboundp '%s) (autoloadp (symbol-function '%s))) (error "It isn't loaded by its command"))
+            (load (expand-file-name "lisp/%s.elc") nil t)
+            (unless (and (featurep '%s) (get '%s 'custom-group) (get '%s-program 'standard-value)) (error "Parts are missing")))"""
+                    % (lib, lib, lib, *[{'tos-run': 'tos-run'}[lib]] * 2, lib, lib, lib, lib))
+        said = [l for l in out.splitlines() if l.strip() and 'for loaddefs' not in l and not l.strip().startswith('GEN')]
+        assert not said, '\n'.join(said)
 
 
 # ------------------------------------------------------------

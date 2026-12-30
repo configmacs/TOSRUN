@@ -24,6 +24,7 @@ TempleOS is the operating system that Terry A. Davis wrote, with its own languag
 - [Drives](#drives)
 - [Checking HolyC files](#checking-holyc-files)
 - [Sprites and pictures](#sprites-and-pictures)
+- [TOS in Emacs](#tos-in-emacs)
 - [The full and the light TempleOS](#the-full-and-the-light-templeos)
 - [Patches](#patches)
 - [Compatibility](#compatibility)
@@ -91,7 +92,7 @@ Then `./build.sh` makes `./tos`. Sound needs PulseAudio or ALSA when TOS runs.
 - **Without a display** (neither `DISPLAY` nor `WAYLAND_DISPLAY` is set) TOS runs without a window, as with `--headless`, and doesn't say so.
 - **In the background.** `tos start` prints an ID, and `tos send ID` does something in that TOS: `tos send ID FILE.HC`, `tos send ID --type '{F1}' --screen`. With nothing after the ID it runs HolyC from standard input, line by line. Each TOS that runs has an ID, also one that was started with `tos run`. `tos stop ID` ends it. The log of one in the background is cut when it is larger than 1 MB.
 - **Scripted.** `--type` types keys, `--wait` waits, `--shot FILE` writes a PNG of the screen, and `--screen` prints the text on it.
-- **In Emacs.** `lisp/tos-run.el` shows the TempleOS screen in a buffer.
+- **In Emacs.** The TempleOS screen can be [in a buffer](#tos-in-emacs).
 - **Programs made with `tos build`** keep their files in `~/.local/share/NAME`, their C:, so they can't have the name `tos`.
 - **TempleOS's own compiler.** `Cmp()` runs it, from its source on the drive. `Cmp("::/Compiler/Compiler");` builds that compiler. `Load()` loads such `.BIN` files, and `::/Misc/DoDistro.HC` makes a CD that starts. See [Files](#files).
 
@@ -165,6 +166,33 @@ tos extract expand Doc.DD.Z                   # the file itself, expanded
 - **A mesh** spins, as in a document, so its picture is a GIF. `--format png` makes a picture of one moment, `--time`. A GIF of more than 16 million pixels gets fewer frames.
 - **Exit status:** 0, or 1 if there is nothing to draw, or 2 after an error.
 - **For other programs:** `--header` writes a line of Lisp data before the picture, `batch` draws many pictures in one run, and `expand --many` expands many files. How they are asked for is at the head of `source/host/extract.c`.
+
+## TOS in Emacs
+
+The libraries in `lisp/` are for GNU Emacs 31.1 or newer. Each is one file that needs nothing else, and has its options in a customization group of its name. To use one, put the folder on your `load-path`:
+
+```elisp
+(add-to-list 'load-path "/path/to/tos/lisp")
+(require 'tos-run)
+```
+
+They run the `tos` in the folder above them if there is one, or else that in `exec-path`. `tos-run-program` names another; the other libraries have such an option, too.
+
+### TempleOS in a buffer: `tos-run`
+
+`M-x tos-run` starts TempleOS in a buffer, `C-u M-x tos-run` asks for more options of `tos run` first, and `M-x tos-run-attach` shows one that runs already, such as one of `tos start`. When you kill the buffer, a TempleOS that was started for it ends, and one that was there before goes on. Lisp programs start their own command with `tos-run-start`.
+
+| Key       | What it does                                                               |
+|-----------|----------------------------------------------------------------------------|
+| `C-c C-e` | Emacs keys: all bindings of Emacs work. Again: back to TempleOS            |
+| `C-c C-k` | all keys go to TempleOS, but `C-M-e`, which ends that                       |
+| `C-c C-j` | TempleOS keys, as at the start: Emacs keeps the keys with Control and Meta that it uses |
+| `C-c C-q` | sends the next key to TempleOS, whatever it is                              |
+| `C-c C-c` | sends Ctrl-C                                                               |
+| `C-c C-w` | the Windows key: TempleOS's menu                                           |
+| `C-c C-v` | shows more or less of TempleOS's canvas, as `--view` does                  |
+
+The mode line says who gets the keys, and a click there changes it. The mouse works, too. Evil, God mode, Boon, Meow and Xah Fly Keys go along with these states if you use them.
 
 ## The full and the light TempleOS
 
@@ -255,7 +283,7 @@ The tests need Python 3.
 | Command                             | What it tests                                                 |
 |-------------------------------------|---------------------------------------------------------------|
 | `python3 tests/run.py -j 6`         | the HolyC tests: 135                                          |
-| `python3 tests/cli.py -j 6`         | command line, drives, instances: 58                           |
+| `python3 tests/cli.py -j 6`         | command line, drives, instances, Emacs: 60                    |
 | `python3 tests/lint.py`             | `tos lint`: 15; a case for each rule is in `tests/lint`       |
 | `python3 tests/extract.py`          | `tos extract`: 12, one of them against TempleOS's `Sprite3()` |
 | `python3 tests/ossuite.py -j 8`     | TempleOS's own test suite: 155 steps                          |
@@ -290,7 +318,7 @@ All of them passed on 29 December 2026. Each says at its head how to use it.
 | `disk/lite`, `disk/full`   | TempleOS's files, byte for byte; don't edit them                 |
 | `patches`                  | corrections of TempleOS's HolyC files, made with `tools/mkpatch.py` |
 | `demo`                     | HolyC programs to try                                            |
-| `lisp`                     | the TempleOS screen in Emacs                                     |
+| `lisp`                     | [libraries for Emacs](#tos-in-emacs)                             |
 | `tests`, `tools`           | tests, and scripts for development                               |
 
 - **Compiler:** `lex.c`; `prs_exp.c` (expressions; a long comment has TempleOS's typing rules); `prs_stmt.c`; `regs.c` (which variables get registers); `flow.c` (the order of the steps: jumps, and what nothing gets to); `gen.c`, `emit.c` and `emit.h` (machine code); `asm.c`; `exe.c` (runs code, and the thunks through which HolyC calls C); `obj.c` (notes for `tos build`); `module.c` (`Cmp()` and `Load()`: TempleOS's own compiler, which this one compiles); `check.c` (the rules of `tos lint`).

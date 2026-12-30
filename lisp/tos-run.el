@@ -20,10 +20,13 @@
 ;; IS LICENSED UNDER THE TERMS OF THE CREATIVE COMMONS ZERO CC0. THE AUTHOR(S)
 ;; GRANT FULL PERMISSION TO USE, COPY, MODIFY, REDISTRIBUTE OR SELL THIS WORK.
 ;;
-;; Author: Claude (Anthropic) <noreply@anthropic.com>
-;; Author: Jeremy Eaken (BooBite) <boobite@tuta.com>
-;;
 ;; Released into the Public Domain as of 2026.
+
+;; Author: Claude (Anthropic) <noreply@anthropic.com>
+;;	Jeremy Eaken (BooBite) <boobite@tuta.com>
+;; Version: 0.1
+;; Package-Requires: ((emacs "31.1"))
+;; Keywords: processes, multimedia
 
 ;;; Commentary:
 
@@ -31,7 +34,19 @@
 ;; an Emacs buffer, and sends the keyboard and the mouse back to it.
 ;;
 ;;   M-x tos-run            start TempleOS in a buffer
+;;   C-u M-x tos-run        the same, with more options of "tos run"
 ;;   M-x tos-run-attach     show one that runs already (tos list)
+;;
+;; The package is this one file.  To use it, put it, or the folder it is
+;; in, on your `load-path', and write in your init file:
+;;
+;;   (autoload 'tos-run "tos-run" "TempleOS in a buffer." t)
+;;   (autoload 'tos-run-attach "tos-run" "Show a TOS that runs." t)
+;;
+;; The program is the "tos" in the folder above this file, if there is
+;; one, or else that in the variable `exec-path'; `tos-run-program' can
+;; name another.  When you kill the buffer, a TempleOS that was started
+;; for it ends, and one that was there before goes on.
 ;;
 ;; Who gets the keys?  There are three states; the mode line shows the
 ;; one that a screen is in, and a click there changes it.
@@ -86,7 +101,8 @@ that of this file, or else the \"tos\" in the variable `exec-path'."
   :type '(choice (const :tag "Find it" nil) file))
 
 (defcustom tos-run-arguments nil
-  "More command-line arguments for a TOS that `tos-run' starts."
+  "Options of \"tos run\" for each TOS that `tos-run' starts.
+For example (\"--mount\" \"~/HolyC\").  \"tos help run\" lists them."
   :type '(repeat string))
 
 (defcustom tos-run-view nil
@@ -151,12 +167,16 @@ while a screen buffer exists, so the busy pointer is not shown then."
 
 ;;;; State, all buffer-local in the screen buffer
 
+(defvar-local tos-run--folder nil "The folder of the socket.")
 (defvar-local tos-run--server nil "The process listening on the socket.")
 (defvar-local tos-run--connection nil "The connection from TOS.")
-(defvar-local tos-run--process nil "The TOS process.")
+(defvar-local tos-run--since 0 "When that connection was made.")
+(defvar-local tos-run--command nil
+  "The command that has a TOS connect to the socket.")
+(defvar-local tos-run--process nil "The process of that command.")
 (defvar-local tos-run--attached nil
-  "Non-nil if TOS runs on without this screen.")
-(defvar-local tos-run--socket nil "The socket file.")
+  "Non-nil if TOS runs on without this screen.
+It is `send' if the command only tells it to connect.")
 (defvar-local tos-run--pending "" "Bytes from TOS not used yet.")
 (defvar-local tos-run--frame nil "The PNG data of the last frame.")
 (defvar-local tos-run--size '(640 . 480)
@@ -189,8 +209,10 @@ while a screen buffer exists, so the busy pointer is not shown then."
 (defun tos-run--send (format &rest args)
   "Send TOS a line, FORMAT with ARGS."
   (when (tos-run--live-p)
-    (process-send-string tos-run--connection
-                         (concat (apply #'format format args) "\n"))))
+    ;; If it has just ended, the sentinel will tell.
+    (ignore-errors
+      (process-send-string tos-run--connection
+                           (concat (apply #'format format args) "\n")))))
 
 ;;;; Frames
 
@@ -239,10 +261,15 @@ line (fringe or not), so that much is left out of the width."
                               (substring png at (+ at 4)) 0))))
     (cons (funcall number 16) (funcall number 20))))
 
+(defconst tos-run--no-image
+  "The screen of TempleOS is a picture, and this frame shows only text."
+  "The text of a screen where Emacs can't show images.")
+
 (defun tos-run--show ()
   "Show the last frame in the current buffer, centered in its window."
   (let ((old tos-run--image)
-        (room (tos-run--window-size)))
+        (room (tos-run--window-size))
+        text)
     (setq tos-run--layout room)
     (when tos-run--frame
       (setq tos-run--size (tos-run--png-size tos-run--frame)
@@ -256,12 +283,14 @@ line (fringe or not), so that much is left out of the width."
                                          :scale tos-run--scale
                                          :transform-smoothing nil
                                          :pointer (tos-run--pointer-shape))))
-    ;; One character, the image; the left margin is a `line-prefix'
-    ;; space (none when 0: even a zero-width one clips the image).
+    ;; The image takes the place of the text; the left margin is a
+    ;; `line-prefix' space (none when 0: even a zero-width one clips the
+    ;; image).
+    (setq text (if tos-run--image tos-run--no-image " "))
     (with-silent-modifications
-      (unless (= (buffer-size) 1)
+      (unless (= (buffer-size) (length text))
         (erase-buffer)
-        (insert " "))
+        (insert text))
       (set-text-properties
        (point-min) (point-max)
        `(,@(when tos-run--image `(display ,tos-run--image))
@@ -271,12 +300,13 @@ line (fringe or not), so that much is left out of the width."
     (goto-char (point-min))
     (when cursor-type (setq cursor-type nil))     ; some modes set it now and then
     (when (and old (not (eq old tos-run--image)))
-      (image-flush old))))
+      (image-flush old t))))
 
 (defun tos-run--filter (process data)
   "Take DATA from the TOS connection PROCESS; show the newest frame."
   (let ((buffer (process-get process 'tos-run-buffer)))
-    (when (buffer-live-p buffer)
+    (when (and (buffer-live-p buffer)
+               (eq process (buffer-local-value 'tos-run--connection buffer)))
       (with-current-buffer buffer
         (let ((bytes (if (string-empty-p tos-run--pending) data
                        (concat tos-run--pending data)))
@@ -797,6 +827,7 @@ gets every key but \\<tos-run-all-map>\\[tos-run-keys-temple], which goes back.
 \\[tos-run-send-literal] sends the next key to TempleOS, whatever it is.
 
 \\{tos-run-mode-map}"
+  :interactive nil                      ; it erases the buffer
   (setq buffer-read-only t
         cursor-type nil
         truncate-lines t
@@ -838,13 +869,15 @@ gets every key but \\<tos-run-all-map>\\[tos-run-keys-temple], which goes back.
   ;; Evil records what is typed, to do it again.
   (evil-set-command-property 'tos-run-input :repeat 'ignore))
 
-;; The socket is only for one TOS to connect, once.
+;; The socket stays for as long as TOS runs: TOS connects again after
+;; TempleOS's Reboot().
 (defun tos-run--hang-up ()
   "Listen no longer for a TOS, and remove the socket."
   (when (process-live-p tos-run--server)
     (delete-process tos-run--server))
-  (when (and tos-run--socket (file-exists-p tos-run--socket))
-    (delete-file tos-run--socket)))
+  (when tos-run--folder
+    (ignore-errors (delete-directory tos-run--folder t))
+    (setq tos-run--folder nil)))
 
 (defun tos-run--exit ()
   "Leave no sockets behind when Emacs ends: it kills no buffers then."
@@ -880,9 +913,13 @@ gets every key but \\<tos-run-all-map>\\[tos-run-keys-temple], which goes back.
       (with-current-buffer buffer
         (cond
          ((string-prefix-p "open" event)
+          (when (process-live-p tos-run--connection)
+            (delete-process tos-run--connection))
           (setq tos-run--connection process
+                tos-run--since (float-time)
+                tos-run--pending ""
+                tos-run--buttons 0
                 tos-run--keyboard (list nil))
-          (tos-run--hang-up)         ; one TOS is enough
           (when tos-run-view (tos-run--send-view))
           (tos-run--update-keyboard)
           (when (eq (window-buffer) buffer)
@@ -890,24 +927,71 @@ gets every key but \\<tos-run-all-map>\\[tos-run-keys-temple], which goes back.
                      (substitute-command-keys "\\[tos-run-keys-emacs]")
                      (substitute-command-keys "\\[tos-run-keys-all]"))))
          ((and (eq process tos-run--connection) (not (process-live-p process)))
-          (tos-run--show)            ; without its keymap
-          (message "The TempleOS screen %s closed" (buffer-name))))
+          (tos-run--show)               ; without its keymap
+          (tos-run--disconnected)))
         (force-mode-line-update)))))
 
-(defun tos-run--open (command name attach)
-  "Run COMMAND, a list, to have a TOS show its screen in a new buffer.
-NAME is the buffer's name.  If ATTACH is non-nil, that TOS runs already
-and COMMAND ends once it has connected.  Return the buffer."
-  (let* ((buffer (generate-new-buffer name))
-         (log (get-buffer-create (format "%s log" (buffer-name buffer))))
-         (socket (make-temp-name
-                  (expand-file-name "tos-run-" temporary-file-directory))))
+(defun tos-run--disconnected ()
+  "Go on after TOS has closed the connection to the current buffer."
+  (cond ((process-live-p tos-run--process))     ; it tells the rest, or connects again
+        ((and (eq tos-run--attached 'send)
+              (> (- (float-time) tos-run--since) 2))
+         ;; Did it end, or is it back in a moment, after a Reboot()?
+         (run-at-time 1 nil (lambda (buffer)
+                              (when (buffer-live-p buffer)
+                                (with-current-buffer buffer
+                                  (unless (or (tos-run--live-p)
+                                              (process-live-p tos-run--process))
+                                    (tos-run--launch)))))
+                      (current-buffer)))
+        (t (message "The TempleOS screen %s closed" (buffer-name)))))
+
+(defun tos-run--launch ()
+  "Run the command that has a TOS connect to the current buffer."
+  (let ((buffer (current-buffer))
+        (log (get-buffer-create (format "%s log" (buffer-name)))))
     (with-current-buffer log (erase-buffer))
+    (setq tos-run--process
+          (make-process
+           :name "tos-run"
+           :buffer log
+           :connection-type 'pipe
+           :noquery t
+           :command tos-run--command
+           :sentinel
+           (lambda (process event)
+             (unless (or (process-live-p process)
+                         (and (zerop (process-exit-status process))
+                              (buffer-live-p buffer)
+                              (buffer-local-value 'tos-run--attached buffer)))
+               (message "TempleOS ended: %s"
+                        (tos-run--last-words log (string-trim event)))
+               (when (buffer-live-p buffer)
+                 (with-current-buffer buffer
+                   (tos-run--hang-up)          ; none will come now
+                   (force-mode-line-update)))))))))
+
+(defun tos-run--open (command name attached)
+  "Run COMMAND, a list, to have a TOS show its screen in a new buffer.
+The symbol `socket' in COMMAND is where the option --emacs-socket goes;
+without it, that goes to the end.  NAME is the buffer's name.  ATTACHED
+is what `tos-run--attached' is to be.  Return the buffer."
+  (unless (image-type-available-p 'png)
+    (user-error "This Emacs can't show PNG images"))
+  (let* ((buffer (generate-new-buffer name))
+         (folder (make-temp-file "tos-run-" t))   ; nobody else can look into it
+         (socket (expand-file-name "socket" folder))
+         (option (list "--emacs-socket" socket)))
     (condition-case err
         (with-current-buffer buffer
           (tos-run-mode)
-          (setq tos-run--socket socket
-                tos-run--attached attach
+          (setq tos-run--folder folder
+                tos-run--attached attached
+                tos-run--command
+                (if-let* ((rest (memq 'socket command)))
+                    (append (take (- (length command) (length rest)) command)
+                            option (cdr rest))
+                  (append command option))
                 tos-run--server
                 (make-network-process
                  :name "tos-run-server"
@@ -918,24 +1002,8 @@ and COMMAND ends once it has connected.  Return the buffer."
                  :noquery t
                  :filter #'tos-run--filter
                  :sentinel #'tos-run--connected
-                 :plist (list 'tos-run-buffer buffer))
-                tos-run--process
-                (make-process
-                 :name "tos-run"
-                 :buffer log
-                 :connection-type 'pipe
-                 :noquery t
-                 :command (append command (list "--emacs-socket" socket))
-                 :sentinel
-                 (lambda (process event)
-                   (unless (or (process-live-p process)
-                               (and attach (zerop (process-exit-status process))))
-                     (message "TempleOS ended: %s"
-                              (tos-run--last-words log (string-trim event)))
-                     (when (buffer-live-p buffer)
-                       (with-current-buffer buffer
-                         (tos-run--hang-up)          ; none will come now
-                         (force-mode-line-update))))))))
+                 :plist (list 'tos-run-buffer buffer)))
+          (tos-run--launch))
       (error                            ; no such program
        (kill-buffer buffer)
        (signal (car err) (cdr err))))
@@ -959,35 +1027,53 @@ and COMMAND ends once it has connected.  Return the buffer."
 (defun tos-run--program ()
   "Return the TOS program."
   (let ((built (expand-file-name "../tos" tos-run--directory)))
-    (cond (tos-run-program (expand-file-name tos-run-program))
+    (cond (tos-run-program
+           (or (executable-find tos-run-program)
+               (user-error "`tos-run-program' names no program: %s"
+                           tos-run-program)))
           ((and (file-regular-p built) (file-executable-p built)) built)
           ((executable-find "tos"))
           (t (user-error "Set `tos-run-program' to the TOS program first")))))
 
+(defun tos-run--expand (arguments)
+  "Return ARGUMENTS, with the home folder in those that begin with \"~/\"."
+  (mapcar (lambda (argument)
+            (if (string-prefix-p "~/" argument)
+                (expand-file-name argument)
+              argument))
+          arguments))
+
 ;;;###autoload
 (defun tos-run-start (command &optional name)
-  "Run the TOS COMMAND, a list of program and arguments, in a buffer.
---emacs-socket and its socket are added to COMMAND.  NAME is the
-buffer name, *tos-run* by default.  Return the buffer."
-  (tos-run--open command (or name "*tos-run*") nil))
+  "Run COMMAND, a TOS program and its arguments, in a buffer.
+COMMAND is a list of strings, such as (\"tos\" \"run\" \"Game.HC\").
+The option --emacs-socket and its socket go to the end, or to where the
+symbol `socket' is in the list.  NAME is the name of the buffer, *tos-run*
+by default.  Return the buffer.  When it is killed, TOS ends, but for one
+of \"tos start\"."
+  (tos-run--open command (or name "*tos-run*")
+                 (and (equal (nth 1 command) "start") 'start)))
 
 ;;;###autoload
 (defun tos-run (&optional arguments)
   "Start the TempleOS desktop of TOS in a buffer.
-With a prefix argument, read more command-line ARGUMENTS first.
-TOS is `tos-run-program'."
+With a prefix argument, read ARGUMENTS first: more options of \"tos
+run\", and maybe the files of a program to run in place of the desktop.
+The options in `tos-run-arguments' come before them.  The program is
+`tos-run-program'."
   (interactive
    (list (and current-prefix-arg
               (split-string-and-unquote
-               (read-string "More TOS arguments: ")))))
-  (tos-run-start (append (list (tos-run--program))
-                         tos-run-arguments arguments)))
+               (read-string "Options of tos run: ")))))
+  (tos-run-start (append (list (tos-run--program) "run" 'socket)
+                         (tos-run--expand tos-run-arguments)
+                         (tos-run--expand arguments))))
 
 (defun tos-run--instances ()
-  "Return the TOS instances that run, a list of (ID WHAT-IT-RUNS)."
+  "Return the TOS instances that run, a list of (ID . DESCRIPTION)."
   (mapcar (lambda (line)
-            (let ((words (split-string line)))
-              (list (car words) (string-join (nthcdr 4 words) " "))))
+            (let ((words (split-string line)))      ; ID PID UP SCREEN RUNS
+              (cons (car words) (string-join (nthcdr 2 words) "  "))))
           (cdr (process-lines (tos-run--program) "list"))))
 
 ;;;###autoload
@@ -1000,12 +1086,12 @@ It goes on without the buffer.  TOS makes the IDs, or its --id option;
                          (user-error "No TOS runs; M-x tos-run starts one")))
           (completion-extra-properties
            (list :annotation-function
-                 (lambda (id) (concat "  " (cadr (assoc id instances)))))))
+                 (lambda (id) (concat "  " (cdr (assoc id instances)))))))
      (list (if (cdr instances)
                (completing-read "TOS instance: " instances nil t)
              (caar instances)))))
   (tos-run--open (list (tos-run--program) "send" id)
-                 (format "*tos-run %s*" id) t))
+                 (format "*tos-run %s*" id) 'send))
 
 (provide 'tos-run)
 ;;; tos-run.el ends here
